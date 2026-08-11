@@ -1,0 +1,130 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f5f6f7;
+  color: #18191c;
+  min-height: 100vh;
+  padding: 24px 16px 48px;
+}
+
+header { max-width: 960px; margin: 0 auto 20px; }
+.header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 22px; color: #fb7299; }
+.sub { font-size: 13px; color: #9499a0; margin-top: 4px; }
+
+.search-row { display: flex; gap: 8px; margin-top: 12px; max-width: 480px; }
+.search-row input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid #e5e6eb;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+  color: #18191c;
+}
+.search-row input:focus { border-color: #fb7299; }
+
+.btn {
+  padding: 6px 14px;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid #e5e6eb;
+  background: #fff;
+  color: #18191c;
+  white-space: nowrap;
+}
+.btn:hover { border-color: #fb7299; color: #fb7299; }
+.btn.primary { background: #fb7299; border-color: #fb7299; color: #fff; }
+.btn.primary:hover { opacity: 0.9; }
+.hidden { display: none !important; }
+
+#content { max-width: 960px; margin: 0 auto; }
+
+.summary { font-size: 14px; color: #61666d; margin-bottom: 12px; }
+.empty {
+  padding: 60px 20px;
+  text-align: center;
+  color: #9499a0;
+  font-size: 14px;
+  background: #fff;
+  border-radius: 8px;
+}
+
+/* ---------- 总览卡片 ---------- */
+.creator-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.card {
+  background: #fff;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  padding: 14px;
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+}
+.card:hover { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-title { font-size: 15px; font-weight: 600; }
+.card-uid { font-size: 12px; color: #9499a0; }
+.card-total { font-size: 13px; color: #61666d; margin: 8px 0 10px; }
+.card-meta { font-size: 11px; color: #9499a0; margin-bottom: 8px; }
+.tag-bars { display: flex; flex-direction: column; gap: 6px; }
+.tag-bar-label { font-size: 12px; color: #61666d; display: flex; justify-content: space-between; }
+.tag-bar-num { color: #9499a0; }
+.tag-bar-track { height: 6px; background: #f1f2f3; border-radius: 3px; overflow: hidden; }
+.tag-bar-fill { height: 100%; background: #fb7299; border-radius: 3px; }
+
+/* ---------- 明细 / 查询 ---------- */
+.detail-title { font-size: 18px; font-weight: 600; }
+.dim { color: #9499a0; font-size: 13px; font-weight: 400; }
+.detail-sub { font-size: 13px; color: #61666d; margin: 6px 0 10px; }
+.detail-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+
+.chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  background: #f1f2f3;
+  color: #61666d;
+}
+.chip.mini { padding: 1px 8px; font-size: 11px; background: #fdeef3; color: #fb7299; }
+
+/* 视频 / 用户 分组块 */
+.block {
+  background: #fff;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #f1f2f3;
+  background: #fafbfc;
+}
+.block-head.video { background: #f7f1fb; }
+.block-head.clickable { cursor: pointer; user-select: none; }
+.block-head.clickable:hover { background: #f3ecf9; }
+.block-title { font-weight: 600; font-size: 14px; }
+.block-meta { font-size: 12px; color: #9499a0; margin-left: auto; white-space: nowrap; }
+.caret { display: inline-block; width: 16px; color: #fb7299; }
+.collapsible-body { }
+.collapsible-body.collapsed { display: none; }
+
+.sub-block { margin: 8px 12px; border: 1px solid #f1f2f3; border-radius: 6px; overflow: hidden; }
+.sub-block .block-head { border-bottom: none; background: #fff; padding: 8px 12px; }
+
+.mark-row { padding: 10px 14px; border-top: 1px solid #f5f6f7; }
+.mark-comment { font-size: 13px; line-height: 1.6; color: #18191c; }
+.mark-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mark-video { font-size: 11px; color: #00aeec; text-decoration: none; }
+.mark-video:hover { text-decoration: underline; }
+.mark-time { font-size: 11px; color: #c0c4cc; margin-left: auto; }
+.mark-prov { font-size: 11px; color: #c0c4cc; margin-top: 4px; }
+
+.link-uid { color: #00aeec; text-decoration: none; }
+.link-uid:hover { text-decoration: underline; }

@@ -1,0 +1,182 @@
+/* BCRF：学习过滤器页面内样式（轻 DOM） */
+
+/* 左下角悬浮边缘控件（默认收起，鼠标靠近展开） */
+.bcrf-edge {
+  position: fixed;
+  left: 0;
+  bottom: 90px;
+  z-index: 2147483646;
+}
+.bcrf-edge-tab {
+  writing-mode: vertical-rl;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e5e6eb;
+  border-left: none;
+  border-radius: 0 10px 10px 0;
+  padding: 12px 5px;
+  font-size: 12px;
+  color: #fb7299;
+  letter-spacing: 2px;
+  cursor: default;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  user-select: none;
+}
+.bcrf-edge-panel {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  width: 250px;
+  background: #fff;
+  border: 1px solid #e5e6eb;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #18191c;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.bcrf-edge:hover .bcrf-edge-panel,
+.bcrf-edge-panel:hover { opacity: 1; pointer-events: auto; }
+.bcrf-edge-state { font-weight: 600; color: #fb7299; margin-bottom: 4px; }
+.bcrf-edge-stats { color: #9499a0; margin-bottom: 8px; line-height: 1.5; }
+.bcrf-edge-btns { display: flex; gap: 6px; }
+.bcrf-pill-btn {
+  border: 1px solid #fb7299;
+  color: #fb7299;
+  background: #fff;
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bcrf-pill-btn:hover { background: #fb7299; color: #fff; }
+
+/* 轻 DOM 卡片内的悬浮操作（Shadow DOM 内由 JS 注入 UI_CSS） */
+.bcrf-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  padding: 3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  font-size: 12px;
+}
+.bcrf-act {
+  border: 1px solid #d3d5d9;
+  background: #fff;
+  color: #61666d;
+  border-radius: 6px;
+  padding: 2px 7px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.bcrf-act:hover { border-color: #fb7299; color: #fb7299; }
+
+/* 观察模式：将被过滤标记 */
+.bcrf-would-chip {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 9998;
+  background: rgba(250, 120, 120, 0.92);
+  color: #fff;
+  font-size: 11px;
+  border-radius: 8px;
+  padding: 1px 7px;
+  line-height: 1.7;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+/* 视频标签菜单 */
+.bcrf-tag-menu {
+  position: fixed;
+  z-index: 2147483647;
+  width: 280px;
+  background: #fff;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+  color: #18191c;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.bcrf-tag-menu-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid #f1f2f3;
+  font-weight: 600;
+  word-break: break-all;
+}
+.bcrf-tag-menu-close {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  color: #9499a0;
+  margin-left: 8px;
+}
+.bcrf-tag-menu-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.bcrf-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid #e5e6eb;
+  border-radius: 12px;
+  background: #f7f8fa;
+  color: #61666d;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.bcrf-tag-chip:hover { border-color: #e13e3e; color: #e13e3e; }
+.bcrf-tag-menu-empty { color: #9499a0; font-size: 12px; }
+.bcrf-tag-menu-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+.bcrf-tag-menu-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #e5e6eb;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: #18191c;
+  background: #fff;
+  outline: none;
+}
+.bcrf-tag-menu-row input:focus { border-color: #fb7299; }
+.bcrf-tag-menu-hint {
+  padding: 0 12px 10px;
+  color: #9499a0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 已过滤卡片（仅调试用；display 由 JS 控制，避免与 B 站样式冲突） */
+.bcrf-hidden[data-bcrf-hidden] {
+  /* display:none 由 style 属性设置，这里不重复设置 */
+}

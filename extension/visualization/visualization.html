@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>标记可视化 — Bilibili 评论信誉增强</title>
+  <link rel="stylesheet" href="visualization.css" />
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <h1>标记可视化</h1>
+      <button id="back-btn" class="btn hidden" type="button">← 返回总览</button>
+    </div>
+    <p class="sub">按标记者 UID 区分 · 以视频为分组（含 BV 号）· 可追溯标记导出者</p>
+    <div class="search-row">
+      <input id="uid-input" type="text" placeholder="输入目标 UID，查询该用户收到的全部评价（反向追溯）" />
+      <button id="uid-search-btn" class="btn primary" type="button">查询</button>
+    </div>
+  </header>
+  <main id="content"></main>
+  <script src="visualization.js"></script>
+</body>
+</html>

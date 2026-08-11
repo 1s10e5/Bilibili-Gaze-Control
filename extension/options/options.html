@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>学习过滤器设置 — Bilibili 评论信誉增强</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <header>
+    <h1>学习过滤器设置</h1>
+    <p class="sub">本地规则 · 完全本地运行 · 过滤首页推荐流中的噪音内容</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>总开关与模式</h2>
+      <label class="switch-row">
+        <input type="checkbox" id="enabled" />
+        <span>启用学习过滤器</span>
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="observationMode" />
+        <span>观察模式（只记录不隐藏）</span>
+      </label>
+      <div class="hint">观察模式下，B 站首页会正常显示，但卡片右上角出现"将被过滤"标记，日志会记录命中原因。确认规则合理后再关闭观察模式。</div>
+      <h3>过滤项</h3>
+      <label class="switch-row">
+        <input type="checkbox" id="hideAds" />
+        <span>隐藏疑似广告 / 推广卡片</span>
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="hideBlockedCreators" />
+        <span>隐藏黑名单 UP 主的视频</span>
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="hideRejectedTags" />
+        <span>隐藏命中拒绝标签的视频</span>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>拒绝标签</h2>
+      <div class="hint">视频标题包含该关键词，或其视频标签与该标签相同，即会被过滤。建议先在观察模式下确认，再精简这份列表。</div>
+      <div class="chips" id="reject-tags"></div>
+      <div class="add-row">
+        <input id="reject-tag-input" type="text" placeholder="如：游戏、直播切片（支持逗号分隔多个）" />
+        <button id="reject-tag-add" class="btn primary" type="button">添加</button>
+      </div>
+      <div class="preset-row">
+        <span class="preset-label">常用预设：</span>
+        <button class="btn preset" data-tags="娱乐,搞笑,游戏,直播,营销,明星,短剧" type="button">娱乐类</button>
+        <button class="btn preset" data-tags="低信息量,水视频,标题党,营销号" type="button">低信息量</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>UP 主黑名单</h2>
+      <div class="hint">在 B 站首页卡片上悬浮点"拉黑UP"即可添加；也可以在这里手动填写（UID 优先，昵称仅作快照）。</div>
+      <div class="add-row three">
+        <input id="block-mid" type="text" placeholder="UP 主 UID（推荐）" />
+        <input id="block-name" type="text" placeholder="昵称（可选）" />
+        <input id="block-reason" type="text" placeholder="拉黑原因（可选）" />
+        <button id="block-add" class="btn primary" type="button">拉黑</button>
+      </div>
+      <div id="blocked-list" class="blocked-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>视频标签</h2>
+      <div class="hint">给具体视频打本地标签（B 站页面上卡片悬浮"＋标签"也可操作）。若标签与拒绝标签相同，该视频会被过滤。</div>
+      <div class="add-row">
+        <input id="vt-bvid" type="text" placeholder="BV 号，如 BV1xx411c7mD" />
+        <input id="vt-tag" type="text" placeholder="标签，如：编程教程" />
+        <button id="vt-add" class="btn primary" type="button">添加标签</button>
+      </div>
+      <div id="vt-list" class="vt-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>观察日志 <span class="dim">（最近 100 条）</span></h2>
+      <div class="btn-row">
+        <button id="log-clear" class="btn" type="button">清空日志</button>
+      </div>
+      <div id="log-list" class="log-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>统计</h2>
+      <div class="stats-grid">
+        <div class="stat"><div class="num" id="st-discovered">-</div><div class="cap">今日发现</div></div>
+        <div class="stat"><div class="num" id="st-hidden">-</div><div class="cap">今日过滤</div></div>
+        <div class="stat"><div class="num" id="st-creator">-</div><div class="cap">黑名单</div></div>
+        <div class="stat"><div class="num" id="st-tag">-</div><div class="cap">拒绝标签</div></div>
+        <div class="stat"><div class="num" id="st-ad">-</div><div class="cap">广告</div></div>
+        <div class="stat"><div class="num" id="st-total">-</div><div class="cap">累计过滤</div></div>
+      </div>
+      <div class="btn-row">
+        <button id="stats-reset" class="btn" type="button">重置今日统计</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>导入 / 导出过滤配置</h2>
+      <div class="hint">导出 filter_config.json，可在其他设备导入。合并规则：黑名单按 UID 去重、拒绝标签取并集、视频标签按 BV 合并，不覆盖已有数据。</div>
+      <div class="btn-row">
+        <button id="export-btn" class="btn primary" type="button">导出 filter_config.json</button>
+        <label class="btn" for="import-file">导入配置</label>
+        <input id="import-file" type="file" accept=".json,application/json" hidden />
+      </div>
+      <div id="msg" class="msg"></div>
+    </section>
+  </main>
+
+  <script src="options.js"></script>
+</body>
+</html>

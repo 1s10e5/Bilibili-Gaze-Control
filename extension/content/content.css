@@ -1,0 +1,95 @@
+/* BCR 注入到页面轻 DOM 的样式（标签菜单 / 排序控制条） */
+
+.bcr-menu {
+  position: fixed;
+  z-index: 2147483647;
+  width: 264px;
+  max-height: 70vh;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+  color: #18191c;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.bcr-menu-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid #f1f2f3;
+  font-weight: 600;
+}
+.bcr-menu-close {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  color: #9499a0;
+}
+.bcr-menu-close:hover { color: #18191c; }
+.bcr-menu-group-title {
+  padding: 8px 12px 2px;
+  font-size: 12px;
+  color: #9499a0;
+}
+.bcr-menu-group {
+  padding: 2px 8px 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bcr-menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid #e5e6eb;
+  border-radius: 14px;
+  cursor: pointer;
+  background: #fff;
+  font-size: 12px;
+  user-select: none;
+  color: #18191c;
+}
+.bcr-menu-item:hover { border-color: #fb7299; color: #fb7299; }
+.bcr-menu-item.applied { background: #fb7299; border-color: #fb7299; color: #fff; }
+.bcr-menu-item.applied:hover { color: #fff; }
+.bcr-menu-item .bcr-menu-count { color: #9499a0; font-size: 11px; }
+.bcr-menu-item.applied .bcr-menu-count { color: #fff; }
+.bcr-menu-item.challenge { border-style: dashed; }
+.bcr-menu-item.challenge:hover { color: #f25d8e; border-color: #f25d8e; }
+.bcr-menu-item .bcr-chal-state { color: #f25d8e; font-size: 11px; }
+
+.bcr-sort-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #18191c;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.bcr-sort-toggle {
+  border: 1px solid #fb7299;
+  color: #fb7299;
+  background: #fff;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bcr-sort-toggle.on { background: #fb7299; color: #fff; }
+.bcr-sort-info { color: #9499a0; white-space: nowrap; }

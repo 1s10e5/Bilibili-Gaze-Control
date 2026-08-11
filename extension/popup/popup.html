@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="header">
+    <div class="title">Bilibili 评论信誉增强</div>
+    <div class="sub">本地版 v0.3.0 · 完全本地运行</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">当前身份</div>
+    <div class="row">
+      <span class="label">UID</span>
+      <span class="value" id="identity">-</span>
+    </div>
+    <div class="hint">未登录 B 站时使用本地匿名 ID。数据按 B 站 UID 记录，不依赖昵称。</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">本地数据统计</div>
+    <div class="stats-grid">
+      <div class="stat"><div class="num" id="stat-users">-</div><div class="cap">用户</div></div>
+      <div class="stat"><div class="num" id="stat-comments">-</div><div class="cap">评论</div></div>
+      <div class="stat"><div class="num" id="stat-tags">-</div><div class="cap">标签类型</div></div>
+      <div class="stat"><div class="num" id="stat-records">-</div><div class="cap">标记记录</div></div>
+      <div class="stat"><div class="num" id="stat-challenges">-</div><div class="cap">质疑</div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">学习过滤器（首页推荐流）</div>
+    <div class="row">
+      <span class="label">今日发现</span>
+      <span class="value" id="f-discovered">-</span>
+    </div>
+    <div class="row">
+      <span class="label">今日过滤</span>
+      <span class="value" id="f-hidden">-</span>
+    </div>
+    <div class="btn-row">
+      <button id="filter-options-btn" class="btn primary" type="button">打开过滤设置</button>
+      <button id="learning-btn" class="btn" type="button">打开学习空间</button>
+    </div>
+    <div class="hint">按本地规则静默过滤 B 站首页推荐流：拒绝标签、UP 主黑名单、广告。默认观察模式，只记录不隐藏。</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">标记可视化</div>
+    <div class="btn-row">
+      <button id="viz-btn" class="btn primary" type="button">打开标记可视化</button>
+    </div>
+    <div class="hint">按标记者 UID 区分，查看标记总数与 Top4 标签占比；以视频（BV 号）分组、可折叠；可按目标 UID 反向查询其收到的评价，并追溯标记导出者。</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">数据导入 / 导出</div>
+    <div class="btn-row">
+      <button id="export-btn" class="btn primary" type="button">导出 comment_database.json</button>
+      <label class="btn" for="import-file">导入 JSON 数据</label>
+      <input id="import-file" type="file" accept=".json,application/json" hidden />
+    </div>
+    <div class="hint">导入规则：已存在的记录跳过，新记录加入，不会覆盖已有数据。</div>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="footer">
+    <div class="hint">打开 B 站视频页 → 评论旁出现"+"按钮即可标记。点击页面右下角可开启信誉排序增强。</div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

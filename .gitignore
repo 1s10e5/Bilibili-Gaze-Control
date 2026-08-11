@@ -1,0 +1,34 @@
+# 密钥文件（勿提交，含真实 API Key）
+key.txt
+
+# 本地导出数据（含真实用户评论/标记数据，请勿公开）
+comment_database.json
+filter_config.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Node
+node_modules/
+package-lock.json
+npm-debug.log*
+
+# 测试/运行产物
+*.log
+screenshots/
+tmp/
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 其他
+*.bak
+*.tmp

@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Bilibili 评论信誉增强（本地版）",
+  "version": "0.3.0",
+  "description": "本地评论信誉辅助 + 学习信息过滤器：用户自主标记评论、按本地规则静默过滤首页推荐流。完全本地运行，不连接任何云端服务器。",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "host_permissions": ["https://*.bilibili.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options/options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://*.bilibili.com/*"],
+      "js": ["content/content-main.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://*.bilibili.com/*"],
+      "js": ["content/content.js"],
+      "css": ["content/content.css"],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["https://*.bilibili.com/*"],
+      "js": ["content/feed-main.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://*.bilibili.com/*"],
+      "js": ["content/feed.js"],
+      "css": ["content/feed.css"],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["https://*.bilibili.com/*"],
+      "js": ["content/video-tags.js"],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
+    }
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Bilibili 评论信誉增强"
+  }
+}

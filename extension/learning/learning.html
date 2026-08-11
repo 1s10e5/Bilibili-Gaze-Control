@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>学习空间 — Bilibili 学习过滤器</title>
+  <link rel="stylesheet" href="learning.css" />
+</head>
+<body data-theme="auto">
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand">
+        <h1>学习空间</h1>
+        <p class="sub">经过你的本地过滤规则筛选后的视频 · 完全本地保存</p>
+      </div>
+      <button id="theme-btn" class="icon-btn" type="button" title="切换浅色/深色主题">☾</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="搜索标题 / UP 主 / BV 号" />
+      <span id="count" class="count">-</span>
+    </div>
+    <div id="tags" class="tag-filters"></div>
+    <div id="off-banner" class="off-banner hidden">学习过滤器未开启：请到 B 站首页或视频页左下角的悬浮控件点击“开启”，开启后再回来查看筛选结果。</div>
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty hidden">
+      <div class="empty-title">还没有筛选出的视频</div>
+      <div class="empty-desc">打开 B 站首页，保持过滤模式滚动浏览，通过过滤的视频会出现在这里。<br />你也可以在首页卡片上点"＋标签"给视频打上自己的分类。</div>
+    </div>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <button id="modal-close" class="modal-close" type="button" aria-label="关闭">×</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <script src="learning.js"></script>
+</body>
+</html>
