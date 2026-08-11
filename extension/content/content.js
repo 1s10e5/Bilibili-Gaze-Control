@@ -33,6 +33,16 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // 安全插入：ref 必须是 parent 的直接子节点才作为参考节点，否则改为追加到末尾；
+  // 再包一层 try/catch，彻底避免 B 站评论区重渲染竞态导致的 NotFoundError。
+  function safeInsertBefore(parent, node, ref) {
+    try {
+      if (!parent || !node) return;
+      const target = (ref && ref.parentNode === parent) ? ref : null;
+      parent.insertBefore(node, target); // target=null 等价于 appendChild，永不抛 NotFoundError
+    } catch (e) { /* 忽略 DOM 竞态 */ }
+  }
+
   function getVideoId() {
     const m = location.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
     return m ? m[1] : location.pathname;
@@ -270,7 +280,10 @@
       if (!statsRow) {
         statsRow = document.createElement('div');
         statsRow.className = 'bcr-user-stats';
-        main.insertBefore(statsRow, main.querySelector('#content') || main.firstChild);
+        // 参考节点必须是 main 的直接子节点，否则改追加到末尾
+        const ref = main.querySelector(':scope > #content');
+        const safeRef = ref && main.contains(ref) ? ref : main.firstChild;
+        safeInsertBefore(main, statsRow, safeRef);
       }
       renderUserStats(statsRow, data);
     }
@@ -620,7 +633,9 @@
         return (b.score.total - a.score.total) || (a.idx - b.idx);
       });
     }
-    for (const s of scored) state.feed.appendChild(s.th); // appendChild 移动节点实现排序
+    for (const s of scored) {
+      try { state.feed.appendChild(s.th); } catch (e) { /* 忽略排序竞态 */ } // 移动节点实现排序
+    }
     if (state.sortMode === 'plugin') {
       for (const s of scored) {
         if (s.d && s.score) setExplanation(s.th, s.d, s.score);
@@ -630,22 +645,30 @@
 
   // 评论区顶部空间条：空间名 + 排序模式（V0.3 空间识别状态）
   function ensureSpaceBar() {
-    if (!state.enabled || !state.feed) return;
-    const root = state.feed.getRootNode();
-    if (!root || root === document) return; // #feed 应位于 bili-comments 的 shadowRoot 内
-    let bar = root.querySelector('.bcr-space-bar');
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.className = 'bcr-space-bar';
-      root.insertBefore(bar, state.feed);
-    }
+    try {
+      if (!state.enabled || !state.feed) return;
+      // B 站评论区重渲染后旧 #feed 会脱离文档：getRootNode() 会返回节点自身，
+      // 此时 insertBefore(bar, feed) 因 feed 不是 root 的子节点而抛 NotFoundError。
+      if (!state.feed.isConnected) {
+        state.feed = null; // 放弃旧引用，等 ensureCommentsRoot 重新扫描
+        return;
+      }
+      const root = state.feed.getRootNode();
+      if (!root || root === document || root === state.feed) return; // #feed 应位于 bili-comments 的 shadowRoot 内
+      let bar = root.querySelector('.bcr-space-bar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'bcr-space-bar';
+        safeInsertBefore(root, bar, state.feed); // feed 必须是 root 的直接子节点，否则追加末尾
+      }
     const space = (state.videoSpace && state.videoSpace.space) || null;
     const badge = document.createElement('span');
     badge.className = 'bcr-space-badge';
     badge.textContent = (space ? (space.icon || '') + ' ' + space.name : '默认空间');
     const kw = state.videoSpace && state.videoSpace.keyword;
+    const rootEl = document.documentElement;
     const matchNote = state.videoSpace && state.videoSpace.matched
-      ? ('按' + ((document.documentElement.getAttribute('data-bcr-video-tname') && kw) ? '分区/标签' : '标签') + '「' + kw + '」匹配')
+      ? ('按' + ((rootEl && rootEl.getAttribute('data-bcr-video-tname') && kw) ? '分区/标签' : '标签') + '「' + kw + '」匹配')
       : '未命中自定义空间，使用默认空间';
     badge.title = '当前评论空间：' + (space ? space.name : '默认空间') + '\n' + matchNote + '\n空间决定评论标记与信誉的归属';
 
@@ -655,25 +678,28 @@
       modes.className = 'bcr-sort-modes';
       bar.appendChild(modes);
     }
-    modes.innerHTML = '';
-    for (const [mode, label] of [['native', 'B站排序'], ['plugin', '插件排序'], ['latest', '最新']]) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'bcr-sort-mode' + (state.sortMode === mode ? ' on' : '');
-      btn.textContent = label;
-      btn.title = mode === 'native' ? '保留 B 站原始排序' : mode === 'plugin' ? '按本地空间信誉增强排序（不删除评论）' : '按评论时间排序';
-      btn.addEventListener('click', () => {
-        state.sortMode = mode;
-        ensureSpaceBar();
-        applySort();
-      });
-      modes.appendChild(btn);
+      modes.innerHTML = '';
+      for (const [mode, label] of [['native', 'B站排序'], ['plugin', '插件排序'], ['latest', '最新']]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bcr-sort-mode' + (state.sortMode === mode ? ' on' : '');
+        btn.textContent = label;
+        btn.title = mode === 'native' ? '保留 B 站原始排序' : mode === 'plugin' ? '按本地空间信誉增强排序（不删除评论）' : '按评论时间排序';
+        btn.addEventListener('click', () => {
+          state.sortMode = mode;
+          ensureSpaceBar();
+          applySort();
+        });
+        modes.appendChild(btn);
+      }
+    } catch (e) {
+      // 空间条渲染失败不影响评论标记本身
     }
   }
 
   // 视频页上下文（分区名/标签）变化时重新匹配空间（SPA 导航）
   async function loadSpaceContext() {
-    const tname = document.documentElement.getAttribute('data-bcr-video-tname') || '';
+    const tname = (document.documentElement && document.documentElement.getAttribute('data-bcr-video-tname')) || '';
     const tags = collectPageVideoTags();
     const r = await send({ type: 'MATCH_VIDEO_SPACE', tname, tags });
     if (r.error || !r.space) return;
@@ -703,8 +729,9 @@
 
   let lastVideoCtx = '';
   function watchVideoContext() {
-    const ctx = (document.documentElement.getAttribute('data-bcr-video-bvid') || '') + '|' +
-      (document.documentElement.getAttribute('data-bcr-video-tname') || '') + '|' + location.pathname;
+    const root = document.documentElement;
+    const ctx = (root && root.getAttribute('data-bcr-video-bvid') || '') + '|' +
+      (root && root.getAttribute('data-bcr-video-tname') || '') + '|' + location.pathname;
     if (ctx !== lastVideoCtx) {
       lastVideoCtx = ctx;
       loadSpaceContext();
@@ -729,11 +756,12 @@
     state.currentUid = await resolveCurrentUser();
     const fs = await send({ type: 'GET_FILTER_STATE' });
     if (!fs.error && fs.settings) state.enabled = !!(fs.settings && fs.settings.enabled);
-    lastVideoCtx = (document.documentElement.getAttribute('data-bcr-video-bvid') || '') + '|' +
-      (document.documentElement.getAttribute('data-bcr-video-tname') || '') + '|' + location.pathname;
+    const root = document.documentElement;
+    lastVideoCtx = (root && root.getAttribute('data-bcr-video-bvid') || '') + '|' +
+      (root && root.getAttribute('data-bcr-video-tname') || '') + '|' + location.pathname;
     loadSpaceContext();
     // 监听轻 DOM：等待评论区容器挂载 / SPA 重建
-    new MutationObserver(debounce(ensureCommentsRoot, 300)).observe(document.body || document.documentElement, { childList: true, subtree: true });
+    new MutationObserver(debounce(ensureCommentsRoot, 300)).observe(document.body || document.documentElement || document, { childList: true, subtree: true });
     ensureCommentsRoot();
     setInterval(() => { ensureCommentsRoot(); watchVideoContext(); }, 3000); // 兜底轮询（懒加载/自定义元素升级/SPA 导航）
   }

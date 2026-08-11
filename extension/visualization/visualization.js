@@ -190,6 +190,9 @@
       const bv = cm ? (cm.video_id || '') : '';
       const provParts = [];
       if (showCreator) provParts.push('标记者 ' + (m0.creator_id || '?'));
+      if (m0.source === 'ai') {
+        provParts.push('AI 建议' + (m0.confidence ? '（置信 ' + Math.round(Number(m0.confidence) * 100) + '%）' : ''));
+      }
       if (m0.exported_by) {
         provParts.push(m0.exported_by === m0.creator_id ? '本地创建' : '导出者 ' + m0.exported_by);
       }

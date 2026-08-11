@@ -179,7 +179,13 @@
 
   function hitRejectTags(info) {
     if (!info.bvid || !info.title) return false;
-    const rt = (state.settings.rejectTags || []).map((t) => String(t).toLowerCase()).filter(Boolean);
+    // 首页卡片无空间上下文：只应用"全局（所有空间）"的拒绝标签；空间级标签在学习空间/视频页生效
+    const rt = (state.settings.rejectTags || [])
+      .map((t) => {
+        const e = typeof t === 'string' ? { tag: t, scope: 'global' } : t;
+        return (e && e.scope !== 'space' && e.tag) ? String(e.tag).toLowerCase() : '';
+      })
+      .filter(Boolean);
     const vt = ((state.settings.videoTags || {})[info.bvid] || {}).tags || [];
     const title = info.title.toLowerCase();
     if (vt.some((t) => rt.includes(String(t).toLowerCase()))) return true; // 视频标签命中拒绝标签

@@ -30,7 +30,7 @@ function setMsg(text, isError) {
   el.className = 'msg' + (isError ? ' error' : '');
 }
 
-const state = { settings: null, stats: null, log: [] };
+const state = { settings: null, stats: null, log: [], spaces: [] };
 
 /* ---------------- 渲染 ---------------- */
 
@@ -56,19 +56,32 @@ function renderRejectTags() {
     return;
   }
   for (const tag of state.settings.rejectTags) {
+    const entry = typeof tag === 'string' ? { tag, scope: 'global' } : tag;
     const chip = document.createElement('span');
     chip.className = 'chip neg';
     const name = document.createElement('span');
-    name.textContent = tag;
+    name.textContent = entry.tag || '';
+    const scope = document.createElement('span');
+    scope.className = 'scope';
+    let scopeText = '全局';
+    if (entry.scope === 'space') {
+      const names = (entry.spaceIds || []).map((id) => {
+        const sp = state.spaces.find((x) => x.id === id);
+        return sp ? sp.name : id;
+      });
+      scopeText = names.join('、') || '指定空间';
+    }
+    scope.textContent = scopeText;
+    scope.title = '生效范围：' + (entry.scope === 'space' ? '仅以下空间：' + scopeText : '所有空间');
     const x = document.createElement('span');
     x.className = 'x';
     x.textContent = '×';
     x.title = '移除';
     x.addEventListener('click', async () => {
-      const r = await send({ type: 'REMOVE_REJECT_TAG', tag });
+      const r = await send({ type: 'REMOVE_REJECT_TAG', tag: entry.tag });
       if (!r.error) { state.settings = r.settings; renderRejectTags(); }
     });
-    chip.append(name, x);
+    chip.append(name, scope, x);
     box.appendChild(chip);
   }
 }
@@ -194,12 +207,14 @@ function renderLog() {
 /* ---------------- 交互 ---------------- */
 
 async function refreshAll() {
-  const [st, logRes] = await Promise.all([
+  const [st, logRes, spacesRes] = await Promise.all([
     send({ type: 'GET_FILTER_STATE' }),
-    send({ type: 'GET_FILTER_LOG', limit: 100 })
+    send({ type: 'GET_FILTER_LOG', limit: 100 }),
+    send({ type: 'GET_SPACES' })
   ]);
   if (!st.error) { state.settings = st.settings; state.stats = st.stats; }
   if (!logRes.error) state.log = logRes.log;
+  if (!spacesRes.error && Array.isArray(spacesRes.spaces)) state.spaces = spacesRes.spaces;
   renderSettings();
   renderLog();
 }

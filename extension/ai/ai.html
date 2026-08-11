@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 分析器 v0.1 · DeepSeek</title>
+  <link rel="stylesheet" href="ai.css" />
+</head>
+<body>
+  <header class="page-header">
+    <div class="title">AI 分析器 <span class="badge">v0.1.1</span></div>
+    <div class="sub">本地 DeepSeek 分析 · AI 只做判断，写入由插件执行 · 数据完全本地</div>
+  </header>
+
+  <section class="card">
+    <h2>1. 模型配置</h2>
+    <div class="form-grid">
+      <label>DeepSeek API Key
+        <input id="api-key" type="password" placeholder="sk-..." autocomplete="off" />
+      </label>
+      <label>模型
+        <select id="model">
+          <option value="deepseek-v4-flash">deepseek-v4-flash（推荐，便宜快）</option>
+          <option value="deepseek-v4-pro">deepseek-v4-pro（更强）</option>
+          <option value="deepseek-chat">deepseek-chat（兼容别名）</option>
+        </select>
+      </label>
+      <label>Base URL
+        <input id="base-url" value="https://api.deepseek.com" />
+      </label>
+      <label>最大评论数（按时间最新）
+        <input id="max-comments" type="number" min="1" max="500" value="100" />
+      </label>
+      <label>最大 Token 数（推理模型 reasoning 占用大，空内容报错时调大）
+        <input id="max-tokens" type="number" min="2000" max="64000" step="1000" value="20000" />
+      </label>
+      <label>置信度阈值（低于则不写入记录）
+        <input id="confidence-min" type="number" min="0" max="1" step="0.05" value="0.6" />
+      </label>
+      <label class="check">
+        <input id="write-ai-records" type="checkbox" checked />
+        分析建议写入标记记录（source=ai，不计入信誉）
+      </label>
+    </div>
+    <div class="actions">
+      <button id="save-settings" class="btn primary" type="button">保存配置</button>
+      <span id="settings-msg" class="msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. 空间与 AI 评价标准</h2>
+    <div class="form-grid">
+      <label>当前空间
+        <select id="space"></select>
+      </label>
+      <label>评价严格度
+        <input id="strictness" type="range" min="1" max="5" step="1" value="3" />
+        <span id="strictness-label" class="range-label">适中（3/5）</span>
+      </label>
+    </div>
+    <label class="block">自定义评价标准（会原样告知 AI；例如：只标记与课程相关的技术评论、把广告标为“虚假的”、忽略无信息评论）
+      <textarea id="criteria" rows="3" placeholder="选填。这里写你的规则，AI 会优先遵守。"></textarea>
+    </label>
+    <div id="rules-preview" class="rules-preview"></div>
+    <div class="actions">
+      <button id="save-criteria" class="btn primary" type="button">保存评价标准</button>
+      <span id="criteria-msg" class="msg"></span>
+    </div>
+    <div class="hint">严格度与自定义标准会随分析一起保存到历史记录，可追溯“当时用什么标准评的”。</div>
+  </section>
+
+  <section class="card">
+    <h2>3. 开始分析</h2>
+    <div class="form-grid">
+      <label>BV 号
+        <input id="bvid" placeholder="BV1PwBuBtEZo" />
+      </label>
+      <label>分P（仅分析该 P 的视频内容）
+        <input id="part-index" type="number" min="1" value="1" />
+      </label>
+    </div>
+    <div class="actions">
+      <button id="run-btn" class="btn primary big" type="button">开始 AI 分析</button>
+    </div>
+    <div id="progress" class="progress"></div>
+  </section>
+
+  <section id="result-section" class="card hidden">
+    <h2>4. 分析结果</h2>
+    <div id="result"></div>
+  </section>
+
+  <section class="card">
+    <h2>5. AI 刷视频任务（Auto Browse v0.3）</h2>
+    <div class="form-grid">
+      <label>空间
+        <select id="task-space"></select>
+      </label>
+      <label>限制分区（视频分区名，留空不限）
+        <input id="task-partition" placeholder="知识 / 科技数码 / 或 https://www.bilibili.com/c/knowledge/" />
+      </label>
+      <label>最多刷 N 个视频
+        <input id="task-max-videos" type="number" min="1" max="50" value="5" />
+      </label>
+      <label>每视频最多分析评论
+        <input id="task-max-comments" type="number" min="0" max="300" value="100" />
+      </label>
+      <label class="check">
+        <input id="task-analyze-comments" type="checkbox" checked />
+        每视频都分析评论（取消 = 只做视频内容判断，更快更省）
+      </label>
+    </div>
+    <div class="actions">
+      <button id="task-create" class="btn primary big" type="button">创建任务并开始</button>
+      <span class="msg" id="task-msg"></span>
+    </div>
+    <div class="hint">视频来源：填写分区时从对应分区页（如 /c/knowledge/）直接取该分区视频；留空则用首页推荐流。约束：空间内未拉黑（视频/UP/排除词）· 在该空间可正常显示（命中空间关键词）· 数量限制；扫描模式（不分析评论）会跳过无 AI 字幕的视频。页面保持打开时自动逐条处理；关闭则暂停，重开可继续。</div>
+    <div id="task-list" class="task-list">暂无任务。</div>
+  </section>
+
+  <section class="card">
+    <h2>6. 历史记录（本地持久化，不丢失）</h2>
+    <div class="history-toolbar">
+      <input id="history-filter" placeholder="按 BV / 标题筛选" />
+      <span id="history-count" class="muted"></span>
+    </div>
+    <div id="history" class="history">加载中…</div>
+  </section>
+
+  <script src="ai.js"></script>
+</body>
+</html>

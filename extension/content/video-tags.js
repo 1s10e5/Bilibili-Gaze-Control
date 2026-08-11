@@ -38,6 +38,12 @@
     });
   }
 
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
   const STYLE_ID = 'bcrf-vtag-style';
   const CSS = `
     .bcrf-vtag-hint {
@@ -137,6 +143,43 @@
     }
     .bcrf-vtag-row .bcrf-vtag-chip:hover { border-color: #fb7299; color: #fb7299; }
     .bcrf-vtag-row .bcrf-vtag-chip.blocked { background: rgba(225, 62, 62, 0.12); border-color: #e13e3e; color: #e13e3e; }
+    .bcrf-rp {
+      position: fixed;
+      z-index: 2147483647;
+      width: 300px;
+      background: #fff;
+      border: 1px solid #e5e6eb;
+      border-radius: 10px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+      font-size: 13px;
+      color: #18191c;
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      padding: 12px;
+    }
+    .bcrf-rp-head { margin-bottom: 8px; }
+    .bcrf-rp-head .bcrf-rp-tag { color: #fb7299; }
+    .bcrf-rp-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; cursor: pointer; font-size: 13px; }
+    .bcrf-rp-row input { accent-color: #fb7299; }
+    .bcrf-rp-sep { border-top: 1px dashed #e5e6eb; margin: 8px 0; padding-top: 6px; color: #9499a0; font-size: 12px; }
+    .bcrf-rp-spaces { max-height: 170px; overflow-y: auto; margin: 4px 0 8px; }
+    .bcrf-rp-spaces label { display: flex; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; font-size: 12px; }
+    .bcrf-rp-spaces label.disabled { opacity: 0.45; pointer-events: none; }
+    .bcrf-rp-hint { color: #e13e3e; font-size: 12px; min-height: 16px; margin-top: 2px; }
+    .bcrf-rp-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+    .bcrf-rp-btn {
+      border: 1px solid #e5e6eb;
+      background: #fff;
+      color: #18191c;
+      border-radius: 6px;
+      padding: 5px 12px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .bcrf-rp-btn:hover { border-color: #fb7299; color: #fb7299; }
+    .bcrf-rp-btn.primary { background: #fb7299; border-color: #fb7299; color: #fff; }
+    .bcrf-rp-btn.primary:hover { opacity: 0.9; }
+    .bcrf-rp-btn.danger { border-color: #f5dcdc; color: #e13e3e; margin-right: auto; }
+    .bcrf-rp-btn.danger:hover { background: #fdf1f1; }
   `;
 
   function ensureStyle() {
@@ -177,26 +220,154 @@
     } catch (e) { return []; }
   }
 
+  /* ---------- 拒绝标签空间化（V0.3.2）：全局 / 指定空间 ---------- */
+
+  let rpSpaces = null; // 空间列表缓存
+
+  async function getSpacesCached() {
+    if (rpSpaces) return rpSpaces;
+    const r = await send({ type: 'GET_SPACES' });
+    rpSpaces = (r && Array.isArray(r.spaces)) ? r.spaces : [];
+    return rpSpaces;
+  }
+
+  function rejectEntriesOf(tag) {
+    return (settings && settings.rejectTags || [])
+      .map((t) => (typeof t === 'string' ? { tag: t, scope: 'global' } : t))
+      .filter((e) => e && e.tag === tag);
+  }
+
   function inReject(tag) {
-    return !!(settings && (settings.rejectTags || []).includes(tag));
+    return rejectEntriesOf(tag).length > 0;
+  }
+
+  function scopeSummary(tag) {
+    const es = rejectEntriesOf(tag);
+    if (!es.length) return '';
+    const parts = es.map((e) => {
+      if (e.scope !== 'space') return '全局';
+      const names = (e.spaceIds || []).map((id) => {
+        const sp = (rpSpaces || []).find((x) => x.id === id);
+        return sp ? sp.name : id;
+      });
+      return names.join('、') || '指定空间';
+    });
+    return [...new Set(parts)].join(' / ');
   }
 
   function updateState(el, tag) {
     const on = inReject(tag);
     el.classList.toggle('bcrf-tag-blocked', on);
     if (el.classList.contains('bcrf-vtag-chip')) el.classList.toggle('blocked', on);
-    el.title = on ? '点击移出拒绝黑名单' : '点击加入拒绝黑名单';
+    const summary = scopeSummary(tag);
+    el.title = on
+      ? '已拉黑（' + summary + '），点击修改范围'
+      : '点击加入拒绝黑名单（可选全局或指定空间）';
   }
 
-  async function toggleTag(tag) {
-    const isOn = inReject(tag);
-    const r = isOn
-      ? await send({ type: 'REMOVE_REJECT_TAG', tag })
-      : await send({ type: 'ADD_REJECT_TAG', tag });
-    if (r.error) return;
-    settings = r.settings;
-    const el = tagEls.get(tag);
-    if (el) updateState(el, tag);
+  let rpEl = null;
+
+  function closePicker() {
+    if (rpEl) { rpEl.remove(); rpEl = null; }
+    document.removeEventListener('click', onRpDocClick, true);
+    document.removeEventListener('keydown', onRpEsc, true);
+  }
+
+  function onRpDocClick(e) {
+    if (rpEl && !rpEl.contains(e.target)) closePicker();
+  }
+
+  function onRpEsc(e) {
+    if (e.key === 'Escape') closePicker();
+  }
+
+  async function openRejectPicker(anchor, tag) {
+    if (!settings) return;
+    closePicker();
+    const spaces = await getSpacesCached();
+    const entries = rejectEntriesOf(tag);
+    const globalOn = entries.some((e) => e.scope !== 'space');
+    const activeSpaceIds = new Set((entries.find((e) => e.scope === 'space') || {}).spaceIds || []);
+
+    const box = document.createElement('div');
+    box.className = 'bcrf-rp';
+    box.innerHTML =
+      '<div class="bcrf-rp-head">将<span class="bcrf-rp-tag">「' + esc(tag) + '」</span>加入拒绝黑名单</div>' +
+      '<label class="bcrf-rp-row"><input type="radio" name="bcrf-rp-mode" value="global"' + (globalOn || !entries.length ? ' checked' : '') + ' />全局（所有空间）</label>' +
+      '<label class="bcrf-rp-row"><input type="radio" name="bcrf-rp-mode" value="space"' + (!globalOn && entries.length ? ' checked' : '') + ' />指定空间（可多选）</label>' +
+      '<div class="bcrf-rp-sep">选择空间</div>' +
+      '<div class="bcrf-rp-spaces">' +
+        spaces.map((sp) =>
+          '<label class="bcrf-rp-space-label"><input type="checkbox" class="bcrf-rp-space" value="' + esc(sp.id) + '"' +
+          (activeSpaceIds.has(sp.id) ? ' checked' : '') + ' />' + esc(sp.icon || '') + ' ' + esc(sp.name) + '</label>'
+        ).join('') +
+      '</div>' +
+      '<div class="bcrf-rp-hint"></div>' +
+      '<div class="bcrf-rp-actions">' +
+        (entries.length ? '<button type="button" class="bcrf-rp-btn danger">移除黑名单</button>' : '') +
+        '<button type="button" class="bcrf-rp-btn" data-act="cancel">取消</button>' +
+        '<button type="button" class="bcrf-rp-btn primary" data-act="ok">确认</button>' +
+      '</div>';
+    document.body.appendChild(box);
+    rpEl = box;
+
+    const modeRadios = box.querySelectorAll('input[name="bcrf-rp-mode"]');
+    const spaceLabels = box.querySelectorAll('.bcrf-rp-space-label');
+    const hintEl = box.querySelector('.bcrf-rp-hint');
+    const syncMode = () => {
+      const spaceMode = box.querySelector('input[name="bcrf-rp-mode"]:checked').value === 'space';
+      spaceLabels.forEach((lb) => lb.classList.toggle('disabled', !spaceMode));
+    };
+    modeRadios.forEach((r) => r.addEventListener('change', syncMode));
+    box.querySelectorAll('.bcrf-rp-space').forEach((c) => {
+      c.addEventListener('change', () => {
+        if (c.checked) {
+          box.querySelector('input[name="bcrf-rp-mode"][value="space"]').checked = true;
+          syncMode();
+        }
+      });
+    });
+    syncMode();
+
+    box.querySelector('[data-act="cancel"]').addEventListener('click', closePicker);
+    box.querySelector('[data-act="ok"]').addEventListener('click', async () => {
+      const mode = box.querySelector('input[name="bcrf-rp-mode"]:checked').value;
+      const spaceIds = mode === 'space'
+        ? [...box.querySelectorAll('.bcrf-rp-space:checked')].map((c) => c.value)
+        : [];
+      if (mode === 'space' && !spaceIds.length) {
+        hintEl.textContent = '请至少选择一个空间，或改为全局';
+        return;
+      }
+      const r = await send({ type: 'ADD_REJECT_TAG', tag, spaceIds });
+      if (r.error) { hintEl.textContent = '保存失败：' + r.error; return; }
+      settings = r.settings;
+      closePicker();
+      const el = tagEls.get(tag);
+      if (el) updateState(el, tag);
+    });
+    const dangerBtn = box.querySelector('.bcrf-rp-btn.danger');
+    if (dangerBtn) {
+      dangerBtn.addEventListener('click', async () => {
+        const r = await send({ type: 'REMOVE_REJECT_TAG', tag });
+        if (r.error) { hintEl.textContent = '移除失败：' + r.error; return; }
+        settings = r.settings;
+        closePicker();
+        const el = tagEls.get(tag);
+        if (el) updateState(el, tag);
+      });
+    }
+
+    // 定位（避免超出视口）
+    const rect = anchor.getBoundingClientRect();
+    const left = Math.min(rect.left, window.innerWidth - 320 - 8);
+    let top = rect.bottom + 6;
+    if (top + box.offsetHeight > window.innerHeight - 8) top = Math.max(8, rect.top - box.offsetHeight - 6);
+    box.style.left = Math.max(8, left) + 'px';
+    box.style.top = top + 'px';
+
+    setTimeout(() => document.addEventListener('click', onRpDocClick, true), 0);
+    document.addEventListener('keydown', onRpEsc, true);
   }
 
   function bindTag(el, tag) {
@@ -208,7 +379,7 @@
       if (e.button !== 0) return; // 保留右键/中键
       e.preventDefault();
       e.stopPropagation();
-      toggleTag(tag);
+      openRejectPicker(el, tag);
     });
     updateState(el, tag);
   }
@@ -221,7 +392,7 @@
     if (!panel.querySelector('.bcrf-vtag-hint')) {
       const hint = document.createElement('span');
       hint.className = 'bcrf-vtag-hint';
-      hint.textContent = '点击标签加入/移出拒绝黑名单';
+      hint.textContent = '点击标签选择黑名单范围（全局 / 指定空间）';
       panel.appendChild(hint);
     }
     panel.querySelectorAll('a.tag-link').forEach((a) => bindTag(a, (a.textContent || '').trim()));
@@ -303,7 +474,7 @@
     row.className = 'bcrf-vtag-row';
     const label = document.createElement('span');
     label.style.cssText = 'color:#9499a0;font-size:12px;align-self:center;';
-    label.textContent = '视频标签（点击加入/移出拒绝黑名单）：';
+    label.textContent = '视频标签（点击选择黑名单范围：全局 / 指定空间）：';
     row.appendChild(label);
     for (const tag of tags) {
       const chip = document.createElement('span');
@@ -312,7 +483,13 @@
       bindTag(chip, tag);
       row.appendChild(chip);
     }
-    host.parentElement ? host.parentElement.insertBefore(row, host) : host.before(row);
+    try {
+      // host 必须是 parentElement 的直接子节点，否则改追加到末尾（防止 B 站改版/重渲染竞态抛 NotFoundError）
+      const parent = host.parentElement;
+      if (parent && host.parentNode === parent) parent.insertBefore(row, host);
+      else if (parent) parent.appendChild(row);
+      else host.before(row);
+    } catch (e) { /* 忽略 DOM 竞态 */ }
   }
 
   /* ---------------- 初始化 ---------------- */

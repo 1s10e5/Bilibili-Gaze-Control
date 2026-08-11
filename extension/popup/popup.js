@@ -59,6 +59,10 @@ $('#learning-btn').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('learning/learning.html') });
 });
 
+$('#ai-btn').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('ai/ai.html') });
+});
+
 $('#export-btn').addEventListener('click', async () => {
   setMsg('');
   const r = await send({ type: 'EXPORT' });

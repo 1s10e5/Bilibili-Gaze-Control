@@ -57,6 +57,14 @@ main { max-width: 860px; margin: 0 auto; padding: 12px 20px 48px; }
   padding: 0 2px;
 }
 .chip .x:hover { color: #e13e3e; }
+.chip .scope {
+  font-size: 10px;
+  color: #9499a0;
+  background: #fff;
+  border: 1px solid #f1f2f3;
+  border-radius: 8px;
+  padding: 0 5px;
+}
 .chip.neg { background: #fdf1f1; border-color: #f5dcdc; color: #c04848; }
 .chip.neg .x:hover { color: #e13e3e; }
 

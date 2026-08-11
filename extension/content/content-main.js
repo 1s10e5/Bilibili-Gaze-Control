@@ -107,7 +107,8 @@
   }
 
   // 监听轻 DOM：等待 #commentapp / bili-comments 挂载（SPA 导航时可能重建）
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  // 极早执行（如测试注入）时 documentElement 可能尚未创建，兜底观察 document
+  new MutationObserver(schedule).observe(document.documentElement || document, { childList: true, subtree: true });
   scan();
   // 兜底轮询：自定义元素升级 / 懒加载场景下 MutationObserver 可能不触发
   setInterval(schedule, 3000);

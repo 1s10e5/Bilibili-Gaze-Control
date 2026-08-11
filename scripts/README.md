@@ -47,6 +47,14 @@ python scripts/vision_api.py --list-models
 | `probe_learning_mock.js` / `probe_learning_check.js` / `probe_learning_interact.js` / `probe_learning_block.js` | 学习空间页渲染与交互测试（mock 数据；含标签加黑名单、UP 主拉黑） |
 | `probe_video_page.js` / `probe_vtag_mock.js` / `probe_vtag_check.js` | 视频页结构探测与"标签→拒绝黑名单"交互测试 |
 | `test_background_filter.mjs` | 加载真实 background.js（stub chrome/indexedDB），测试学习池按拒绝标签静默过滤逻辑 |
+| `probe_comments.mjs` | 无头 Chrome 抓取视频页真实评论请求（确认 WBI 端点/参数与 Shadow DOM 结构） |
+| `probe_feed_api.mjs` | 无头 Chrome 抓取首页推荐流 API（确认 `wbi/index/top/feed/rcmd` 端点与参数） |
+| `probe_channel.mjs` | 无头 Chrome 抓取分区页（/c/<route>/）数据接口与频道映射（channelConfigMap） |
+| `probe_content_error.mjs` | 真实视频页注入真实 content-main/content.js（mock chrome），滚动评论区收集异常，验证 insertBefore 修复 |
+| `probe_ai_mock.js` | AI 分析页渲染测试用的 mock chrome 接口 + 样例数据 |
+| `test_ai_analyzer.mjs` | AI Analyzer v0.1 端到端测试：真实 B 站数据 + DeepSeek（key.txt），结果存 `scripts/output/` |
+| `test_ai_agent.mjs` | AI 刷视频任务真实链路测试：推荐流 → 过滤 → DeepSeek 分析一个合格视频（结果存 `scripts/output/`） |
+| `test_ai_task_lifecycle.mjs` | AI 刷视频任务生命周期测试（VM + stub，无 API 消耗）：分区/黑名单/数量限制 |
 
 常用命令：
 
@@ -59,6 +67,24 @@ node scripts/e2e_feed_test.mjs
 
 # 验证学习空间页交互
 node scripts/browser_probe.mjs --url "file:///E:/desktop/Trae/Bilibili插件/extension/learning/learning.html" --pre-inject-file "scripts/probe_learning_mock.js" --wait 3000 --eval-file "scripts/probe_learning_interact.js"
+
+# AI 分析器端到端测试（真实 DeepSeek 调用，会消耗 API 额度）
+node scripts/test_ai_analyzer.mjs BV1PwBuBtEZo 1 100
+
+# AI 刷视频任务：真实链路（推荐流 + 分析 1 个合格视频，评论上限 20）
+node scripts/test_ai_agent.mjs 20 20
+
+# AI 刷视频任务：真实链路（知识分区 + 扫描模式，无字幕视频跳过）
+node scripts/test_ai_agent.mjs 0 15 知识 --scan
+
+# AI 刷视频任务：生命周期（无 API 消耗）
+node scripts/test_ai_task_lifecycle.mjs
+
+# 验证评论插件无未捕获错误（NotFoundError 等）
+node scripts/probe_content_error.mjs BV1PwBuBtEZo
+
+# 验证 AI 分析页渲染（mock）
+node scripts/browser_probe.mjs --url "file:///E:/desktop/Trae/Bilibili插件/extension/ai/ai.html?bvid=BV1PwBuBtEZo" --pre-inject-file "scripts/probe_ai_mock.js" --wait 2500 --eval "document.querySelectorAll('.history-item').length"
 ```
 
 说明：无头 Chrome 不支持 `--load-extension`，扩展本体需在真实 Chrome 中手动加载验证；以上工具用于验证页面 DOM 结构与脚本逻辑。

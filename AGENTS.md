@@ -296,6 +296,19 @@ extension/
    `spaceId/spaceName/spaceIcon`；bvid 或 UP 主命中该空间黑名单的视频不再返回（返回 `spaceHiddenCount`，
    学习页计数行显示"已按空间黑名单隐藏 N"）。学习页卡片显示空间徽章。
 10. **可视化页**：每条标记显示所属空间（从 `bcr_spaces` 读取名称，旧记录按默认空间显示）。
+11. **拒绝标签空间化（V0.3.2）**：
+    - 拒绝标签条目格式：`{tag, scope:'global'}` 或 `{tag, scope:'space', spaceIds:[...]}`；旧字符串自动归一化为全局。
+    - 同一标签只保留一条条目：`ADD_REJECT_TAG` 带 `spaceIds` 时按指定空间（可多个）生效，不带时全局；重复添加同标签 = 替换范围。
+    - 入口：视频页标签面板 / 学习空间弹窗点击标签 → 弹出范围选择器（全局 / 指定空间多选 / 移除）；
+      空间管理页每个空间有**可折叠**的"拒绝标签"区块（查看本空间生效条目、移除、直接拉黑到此空间）；
+      设置页拒绝标签 chips 显示生效范围。
+    - 过滤语义：全局标签在首页/学习池都生效；空间级标签仅当视频所属空间命中时生效
+      （首页卡片无空间上下文，只应用全局条目）。
+    - `EXPORT_FILTER_CONFIG` 升级 version 2；`IMPORT_FILTER_CONFIG` 按标签去重合并（已存在跳过）。
+    - **主题适配**：范围选择器与空间页折叠区块全部使用主题 CSS 变量
+      （`--fg`/`--fg-2`/`--fg-3`/`--card-bg`/`--border`/`--negative` 等，不用硬编码色值），
+      浅色/深色主题下均可读；字体继承页面统一字体栈，不做加粗处理。
+      空间管理页新增浅色/深色主题（右上角 ☾/☀ 切换，与学习空间共用 `bcrf_settings.theme`）。
 
 ### 消息协议（新增/扩展）
 
@@ -305,6 +318,7 @@ extension/
 | `SAVE_SPACE` | 新建/更新空间（无 id 时自动生成） |
 | `DELETE_SPACE` | 删除空间（默认空间不可删；其历史记录归入默认空间） |
 | `MATCH_VIDEO_SPACE` | 按 分区名+视频标签 匹配空间，返回 {space, matched, keyword} |
+| `ADD_REJECT_TAG` / `REMOVE_REJECT_TAG` | 扩展：ADD 支持 `spaceIds`（空=全局，有值=指定空间，替换同标签旧条目）；REMOVE 按标签移除全部范围 |
 | `QUERY_COMMENTS` / `QUERY_USERS` | 新增可选 `spaceId`（缺省 default），返回空间内聚合 + 信誉/质量分 |
 | `ADD_RECORD` | 新增 `spaceId`、`strength` 参数 |
 | `EXPORT` / `IMPORT` | 升级到 v3，含 `spaces` |
@@ -333,3 +347,140 @@ extension/
 - [ ] 视需要：排序增强的滚动稳定性优化、可视化页筛选/导出、数据量增长的定期清理策略
 - [ ] V1.0 服务器：视频简评（仅显示点赞最多的一条）、平均评分（显示评分人数）、防刷赞限频
 - [ ] 视觉识别脚本接入"AI 标签建议"（用户确认后写入 videoTags）
+
+## 11. AI 分析模块（AI Analyzer v0.1，新增于 2026-08-11）
+
+设计文档 `v0.35.txt`（AI 只做"判断"，插件程序负责"执行"；受约束的分析器 + 结构化决策器，不是无限权限 Agent）。
+
+### 已实现
+
+1. **AI 核心** `extension/ai/ai-core.js`（纯 JS，无 chrome API，SW 与 Node 共用）：
+   - B 站客户端：Cookie 预热、**WBI 签名**（nav 取密钥，未登录兜底用评论组件内置密钥）、
+     视频信息 `x/web-interface/view`、标签 `x/tag/archive/tags`、评论 `x/v2/reply/wbi/main`（mode=3 按时间，
+     多次拉取去重）＋楼中楼 `x/v2/reply/reply` 分页。
+   - 评论归一化 + 预过滤（去重 / 过短 / 纯表情 / 重复内容），按时间新→旧取最新 N 条（默认 100）。
+   - Prompt 三段式：System 世界规则 → 当前空间 → 视频（第 1 个分P）+ 评论 JSON；DeepSeek JSON 模式输出。
+   - 结果校验：rpid 必须真实存在、标签必须在 26 个默认标签内、置信度 0~1；分批（每批 ≤120 条）。
+2. **background 集成**（`background.js`）：
+   - IndexedDB **v2**：新增 `ai_analyses` 存储（target_id 索引；analysis_id/target_type/model/prompt_version/result/usage/meta/created_at）。
+   - 消息：`AI_GET_SETTINGS` / `AI_SAVE_SETTINGS` / `AI_ANALYZE_VIDEO` / `AI_GET_ANALYSES` / `AI_DELETE_ANALYSIS`。
+   - 设置存 `chrome.storage.local`（key `ai_settings`）：apiKey/model（默认 deepseek-v4-flash）/baseUrl/maxComments/confidenceMin/writeAiRecords。
+   - 可选把 AI 建议写入 `records`（`source='ai'` + confidence + model，record_id=`${space}_ai_${rpid}_${tag}`）；
+     **信誉/评论质量计算已过滤 source='ai'**，AI 建议不会替代用户评价。
+   - 导出/导入升级 v4：新增 `aiAnalyses`（导入跳过已存在）。
+3. **AI 分析页** `extension/ai/ai.html`（css/js 同目录）：模型配置、BV+分P+空间发起分析、结果（视频分析/标签表/Token/校验提示）、历史记录（查看/删除）。
+4. **popup** 新增"打开 AI 分析器"；manifest 版本 0.4.0，host_permissions 增加 `https://api.deepseek.com/*`。
+5. **测试脚本** `scripts/test_ai_analyzer.mjs`（真实网络 + key.txt 的 deepseek key）：
+   `node scripts/test_ai_analyzer.mjs [bvid] [partIndex] [maxComments]`，结果存 `scripts/output/ai_analysis_<bvid>_p<N>.json`。
+   附带 background 路由冒烟（VM + stub chrome）。
+
+### 已实测（2026-08-11，BV1PwBuBtEZo 第 1 P）
+
+- 视频：`01_Trae课程介绍`（cid 34929511841，378s），UP 韩顺平，标签 7 个。
+- 评论区：多 P 视频评论按 **aid** 建索引（`x/v2/reply/wbi/main?oid=aid`；用 cid 返回 -404）。
+  测试环境每次只回一页 3 条根评论（all_count=1628 只是展示值），多次去重后可达 28 条（根+楼中楼+置顶）→ 全量分析。
+- DeepSeek `deepseek-v4-flash`：21/28 条评论被标记，平均置信度 0.78；
+  Top 标签：提出问题×11、补充知识×6、疑惑×2、搞笑的×2、喜欢的×2、有威望×2；
+  Token 2543+3552=6095，耗时约 30s（flash 为推理模型，reasoning_tokens 占输出大头）。
+
+### v0.1.1 更新（2026-08-11）
+
+1. **修复 content.js insertBefore NotFoundError**：B 站评论区重渲染后旧 `#feed` 脱离文档，
+   `getRootNode()` 返回节点自身，`root.insertBefore(bar, state.feed)` 抛错（content.js:640）。
+   修复：`ensureSpaceBar` 先判 `isConnected`，并要求 `feed.parentNode === root` 才插入；
+   顺带修复 `main.insertBefore(statsRow, #content)` 用 `:scope > #content` 确保直接子节点。
+2. **AI 字幕纳入视频内容定义**（推进 V0.35 数据采集层）：ai-core 新增 `getAiSubtitle`，
+   走 `x/player/wbi/v2`（WBI 签名）→ `subtitle.subtitles[].subtitle_url` → JSON body；
+   结果截断 400 句/6000 字符放进 Prompt `video.ai_subtitle`。本测试视频（BV1PwBuBtEZo P1）无 AI 字幕轨，
+   链路已验证（接口 code=0 且空字幕时优雅降级）。
+3. **空间评价标准 + 严格度滑块**：
+   - 空间新增字段 `aiCriteria`（用户自定义标准，原样告知 AI）与 `aiStrictness`（1=宽松…5=严格，默认 3），
+     `normalizeSpace` 兜底兼容旧空间。
+   - AI 页新增"空间与 AI 评价标准"卡片：空间选择、严格度滑块（1-5，含规则预览）、自定义标准文本框、保存。
+   - ai-core `buildUserPrompt` 增加"评价标准"块（严格度标签 + 自定义标准 + 严格度自动规则，自定义优先）。
+   - 实测：默认适中 21/28 条被标、均值 0.78；偏严格(4)＋自定义"广告标虚假的"→ 5/28 条、均值 0.84，
+     并把 UP 置顶课程广告正确标为"虚假的(0.85)"。
+4. **AI 历史记录持久化与可查**：
+   - 历史区默认加载全部 `ai_analyses`（不依赖输入 BV），按视频分组、可按 BV/标题筛选；
+   - 每条记录显示分P、评论数、标记数、模型、Prompt 版本、当时使用的严格度/自定义标准、Top 标签；
+   - 分析时的评价标准与字幕状态存入 `ai_analyses.evaluation / meta.subtitle`，可追溯"当时用什么标准评的"；
+   - 页面状态（最后 BV/分P/空间）持久化到 `chrome.storage.local`（key `ai_page_state`），重开页面恢复。
+
+### v0.1.2 AI 刷视频任务（Auto Browse v0.3 / AI Agent，2026-08-11）
+
+按 V0.35 十六/十九/二十/二十一实现：Task 由用户创建，带 limits（max_videos / max_comments_per_video /
+max_tokens / max_duration_minutes），AI 只返回"判断"（next_video / stop），执行/跳转/停止都由插件程序完成。
+
+1. **视频来源**：B 站首页推荐流 `x/web-interface/wbi/index/top/feed/rcmd`（WBI 签名，ps 可调，
+   items 无分区名 → 逐条用 view 接口补全）。
+2. **筛选约束**（`isVideoAllowedInSpace` + 分区检查，顺序）：
+   - 限制分区：`task.partition` 命中"分区名 + 视频标签"任一（本环境 view 的 tname 常为空，标签更可靠）；
+   - 空间内未拉黑：视频黑名单 / UP 主黑名单；
+   - 在该空间可正常显示：排除关键词不命中；非默认空间配置了匹配关键词时需命中（与学习空间联动一致）。
+3. **任务模型**（chrome.storage.local key `ai_tasks`）：{task_id, space_id/name, source:'recommendation',
+   partition, analyzeComments, limits, status(idle/running/paused/done/error), stopReason,
+   processed[]（每个视频：bvid/title/partition/status/reason/analysisId/commentCount/taggedCount/recordsWritten/tokens）,
+   usage, skipped, queue（推荐页候选，持久化）, cursor.freshIdx}。
+4. **消息协议**：`AI_TASK_CREATE / LIST / GET / START / STEP / STOP / RESUME / DELETE`。
+   每步（AI_TASK_STEP）处理一个视频：拉信息 → 过滤 → DeepSeek 分析（可关评论，扫描模式更快）→
+   存 ai_analysis + 写 source=ai 记录 → 更新任务。达到 max_videos / 时长 / token 限制或推荐流耗尽 → done。
+5. **驱动方式**：AI 页轮询（每 3s 一步）；页面关闭则暂停，重开自动继续（任务与进度全部持久化）。
+   未用 chrome.alarms（避免新增权限 + SW 生命周期不可靠），后台自动续跑留作后续增强。
+6. **UI**：AI 页新增"5. AI 刷视频任务"卡片：空间 / 限制分区 / 最多 N 个 / 每视频评论数 / 是否分析评论，
+   任务卡片显示进度（完成 x/N、跳过/失败数、Tokens、逐视频行与原因），支持暂停/继续/删除。
+
+### 已实测（2026-08-11）
+
+- `scripts/test_ai_task_lifecycle.mjs`（VM + stub，无 API 消耗）：创建"编程空间"（匹配词 编程、
+  视频黑名单 BV6、UP 黑名单 mid=5），任务限制分区"知识"、最多 2 个；
+  结果 BV1:ok → BV2/3/4 分区跳过 → BV6 视频黑名单跳过 → BV5 UP 黑名单跳过 → BV7:ok → done"达到视频个数限制（2）"。
+- `scripts/test_ai_agent.mjs`（真实网络 + DeepSeek）：推荐流 18 条 → 6 条合格 → 分析 BV1dsut6wEvN
+  （20 条评论，游戏攻略分类，标记 4 条，5720 tokens，34.7s）。结果存 `scripts/output/ai_agent_*.json`。
+
+### v0.1.3 更新（2026-08-11，实测反馈修复）
+
+1. **分区来源改为分区页**：B 站 view 接口在本环境经常返回空 tname，导致按 tname 过滤分区时全部跳过。
+   改为：`ai-core.resolveChannel(input)` 把"分区名 / slug / 分区页网址"解析为 B 站频道
+   （内置 31 个频道映射 route→tid，来自 `/c/<route>/` 页面 channelConfigMap，如 knowledge→1010、tech→1012）；
+   `getChannelVideos` 走 `x/web-interface/region/feed/rcmd`（WBI 签名，display_id/page 翻页）。
+   任务配置了分区 → 视频来源就是该分区页，天然满足分区约束，不再事后按 tname 过滤。
+2. **扫描模式（只分析视频）修复**：原 runAnalysis 按"评论数"分批，0 条评论时循环不执行 → 从不调 AI，
+   表现为"完成 · 0 tok"。已修复：0 条评论也执行一次调用（视频内容分析）。
+3. **扫描模式跳过无 AI 字幕视频**：processCandidate 在扫描模式下先取 AI 字幕，无字幕 → skipped
+   "无 AI 字幕（扫描模式跳过）"（本测试环境所有视频都无 AI 字幕，属环境特性；真实 B 站知识/教程区普遍有）。
+4. **max tokens 可调 + 空内容重试**：AI 设置新增 `maxTokens`（默认 20000，页面可调）；
+   callDeepSeek 空内容（reasoning 占满）时自动翻倍重试一次，仍空则给出明确报错（提示调大 maxTokens）。
+   实测 5 次测试中首次空内容问题由重试 + 默认 20000 解决；评论模式单次最高用到 ~20000 token。
+5. **BV 号超链接**：AI 页任务行、历史分组标题、结果区标题的 BV 号均可点击跳转视频页。
+
+### v0.1.4 插件报错修复（2026-08-11，无头浏览器实测）
+
+1. **content.js insertBefore NotFoundError（原 640 行）彻底兜底**：
+   - `ensureSpaceBar` 整体包 try/catch；新增 `safeInsertBefore(parent, node, ref)`——
+     ref 必须是 parent 的直接子节点才作为插入参考，否则改为追加末尾，永不抛 NotFoundError；
+   - 用户统计行插入同样走 `safeInsertBefore`；排序 `appendChild` 包 try/catch；
+   - video-tags.js 的兜底标签行插入同样加父子关系校验 + try/catch。
+2. **顺带修复早期时序错误**（真实扩展 document_idle 不触发，但更稳健）：
+   - content-main.js：`observe(document.documentElement || document)`（极早执行时 documentElement 可能为 null）；
+   - content.js：init / watchVideoContext / loadSpaceContext / 空间条 中所有 `document.documentElement`、
+     `document.body` 访问加判空；init 的 MutationObserver 兜底观察 `document`。
+3. **验证**：`scripts/probe_content_error.mjs` 在真实视频页注入真实 content-main/content.js（mock chrome），
+   滚动评论区多轮后收集异常——**NotFoundError 0 条、无任何未捕获错误 PASS**（空间条正常注入）。
+
+### 已实测（v0.1.3）
+
+- `scripts/test_ai_task_lifecycle.mjs`：分区解析（知识→1010、网址→tech/1012、非法→null）、
+  扫描模式走分区来源且跳过无字幕、扫描 ok 条目有 token、黑名单/数量限制/删除全部 PASS。
+- `scripts/test_ai_agent.mjs 0 15 知识 --scan`：知识分区 15 条 → 8 条补全信息 → 全部无字幕跳过（符合预期）。
+- 扫描模式真实调用（BV1PwBuBtEZo，0 评论）：1378 tokens / 3.9s，产出视频分析（修复前为 0 tok）。
+- 评论模式真实调用：20 条评论 3964 tokens / 20.4s。
+- AI 页渲染（mock）：max-tokens=20000、任务行/历史/结果 BV 链接均正常。
+
+### 已知风险 / 注意点
+
+- **评论可达性**：若 B 站后端只返回少量根评论（本测试环境如此），"最新 100 条"按可达数据全量分析；
+  真实环境分页靠 `pagination_reply.next_offset`（ai-core 已实现翻页到 is_end）。
+- **WBI 密钥**：nav 未登录会返回 -101，ai-core 兜底用评论组件内置密钥；若 B 站更换密钥需更新 `FALLBACK_WBI_KEYS`。
+- **费用**：AI 调用按输入/输出 token 计费，flash 推理 token 较多；max_tokens 默认 16000。
+- **AI 建议不等于用户评价**：source='ai' 的记录在可视化中标注"AI 建议（置信 x%）"，不计入信誉/排序。
+- 待办：AI 建议"接受/拒绝"交互（V0.2）、`next_video` 刷视频 Tool（V0.3）、服务器版 AI Provider 抽象。

@@ -236,7 +236,7 @@ async function openModal(v) {
       '<span class="m-up-hint">单击名称拉黑并选择原因</span>' +
     '</div>' +
     '<div class="m-tags" id="m-tags"></div>' +
-    '<div class="m-tags-hint">单击标签可加入 / 移出拒绝黑名单；标签来自 B 站视频页与本地标记</div>' +
+    '<div class="m-tags-hint">单击标签选择黑名单范围（全局 / 指定空间）；标签来自 B 站视频页与本地标记</div>' +
     '<div class="keep-reason">✓ 通过本地过滤规则保留（未命中拒绝标签 / 黑名单 / 广告）</div>' +
     '<div class="m-section"><h3>我的评分</h3><div class="stars">' + starsHtml(v.rating) + '</div>' +
       '<span class="star-label">' + (v.rating ? v.rating + ' / 5' : '未评分') + '</span></div>' +
@@ -301,7 +301,6 @@ function renderModalTags(content, v) {
   if (!box) return;
   box.innerHTML = '';
   const settings = state.settings || { rejectTags: [] };
-  const rejectTags = new Set(settings.rejectTags || []);
   const tags = displayTags(v);
   if (!tags.length) {
     const dim = document.createElement('span');
@@ -312,25 +311,155 @@ function renderModalTags(content, v) {
   }
   for (const t of tags) {
     const chip = document.createElement('span');
-    const isRejected = rejectTags.has(t);
+    const isRejected = inRejectScope(t);
     chip.className = 'tag-mini rejectable' + (isRejected ? ' rejected' : '');
     chip.dataset.tag = t;
     chip.textContent = t + (isRejected ? ' ✓' : '');
-    chip.title = '单击左键：加入 / 移出拒绝标签（黑名单）';
-    chip.addEventListener('click', async (e) => {
+    chip.title = isRejected
+      ? '已拉黑（' + scopeSummary(t) + '），单击修改范围'
+      : '单击选择黑名单范围（全局 / 指定空间）';
+    chip.addEventListener('click', (e) => {
       e.stopPropagation();
-      const cur = (state.settings.rejectTags || []).includes(t);
-      const r = cur
-        ? await send({ type: 'REMOVE_REJECT_TAG', tag: t })
-        : await send({ type: 'ADD_REJECT_TAG', tag: t });
-      if (r.error) return;
-      state.settings = r.settings;
-      chip.classList.toggle('rejected', !cur);
-      chip.textContent = t + (!cur ? ' ✓' : '');
-      chip.title = '单击左键：加入 / 移出拒绝标签（黑名单）';
+      openRejectPicker(chip, t, v);
     });
     box.appendChild(chip);
   }
+}
+
+/* ---------------- 拒绝标签范围选择（V0.3.2） ---------------- */
+
+function rejectEntriesOf(tag) {
+  const settings = state.settings || { rejectTags: [] };
+  return (settings.rejectTags || [])
+    .map((t) => (typeof t === 'string' ? { tag: t, scope: 'global' } : t))
+    .filter((e) => e && e.tag === tag);
+}
+
+function inRejectScope(tag) {
+  return rejectEntriesOf(tag).length > 0;
+}
+
+function scopeSummary(tag) {
+  const es = rejectEntriesOf(tag);
+  if (!es.length) return '';
+  const parts = es.map((e) => {
+    if (e.scope !== 'space') return '全局';
+    const names = (e.spaceIds || []).map((id) => {
+      const sp = state.spaces.find((x) => x.id === id);
+      return sp ? sp.name : id;
+    });
+    return names.join('、') || '指定空间';
+  });
+  return [...new Set(parts)].join(' / ');
+}
+
+let rpEl = null;
+
+function closeRejectPicker() {
+  if (rpEl) { rpEl.remove(); rpEl = null; }
+  document.removeEventListener('click', onRpDocClick, true);
+  document.removeEventListener('keydown', onRpEsc, true);
+}
+
+function onRpDocClick(e) {
+  if (rpEl && !rpEl.contains(e.target)) closeRejectPicker();
+}
+
+function onRpEsc(e) {
+  if (e.key === 'Escape') closeRejectPicker();
+}
+
+async function openRejectPicker(anchor, tag, video) {
+  if (!state.spaces || !state.spaces.length) await loadSpaces();
+  closeRejectPicker();
+  const entries = rejectEntriesOf(tag);
+  const globalOn = entries.some((e) => e.scope !== 'space');
+  const activeSpaceIds = new Set((entries.find((e) => e.scope === 'space') || {}).spaceIds || []);
+
+  const box = document.createElement('div');
+  box.className = 'bcrf-rp';
+  box.innerHTML =
+    '<div class="bcrf-rp-head">将<span class="bcrf-rp-tag">「' + esc(tag) + '」</span>加入拒绝黑名单</div>' +
+    '<label class="bcrf-rp-row"><input type="radio" name="bcrf-rp-mode" value="global"' + (globalOn || !entries.length ? ' checked' : '') + ' />全局（所有空间）</label>' +
+    '<label class="bcrf-rp-row"><input type="radio" name="bcrf-rp-mode" value="space"' + (!globalOn && entries.length ? ' checked' : '') + ' />指定空间（可多选）</label>' +
+    '<div class="bcrf-rp-sep">选择空间</div>' +
+    '<div class="bcrf-rp-spaces">' +
+      (state.spaces || []).map((sp) =>
+        '<label class="bcrf-rp-space-label"><input type="checkbox" class="bcrf-rp-space" value="' + esc(sp.id) + '"' +
+        (activeSpaceIds.has(sp.id) ? ' checked' : '') + ' />' + esc(sp.icon || '') + ' ' + esc(sp.name) + '</label>'
+      ).join('') +
+    '</div>' +
+    '<div class="bcrf-rp-hint"></div>' +
+    '<div class="bcrf-rp-actions">' +
+      (entries.length ? '<button type="button" class="bcrf-rp-btn danger">移除黑名单</button>' : '') +
+      '<button type="button" class="bcrf-rp-btn" data-act="cancel">取消</button>' +
+      '<button type="button" class="bcrf-rp-btn primary" data-act="ok">确认</button>' +
+    '</div>';
+  document.body.appendChild(box);
+  rpEl = box;
+
+  const spaceLabels = box.querySelectorAll('.bcrf-rp-space-label');
+  const hintEl = box.querySelector('.bcrf-rp-hint');
+  const syncMode = () => {
+    const spaceMode = box.querySelector('input[name="bcrf-rp-mode"]:checked').value === 'space';
+    spaceLabels.forEach((lb) => lb.classList.toggle('disabled', !spaceMode));
+  };
+  box.querySelectorAll('input[name="bcrf-rp-mode"]').forEach((r) => r.addEventListener('change', syncMode));
+  box.querySelectorAll('.bcrf-rp-space').forEach((c) => {
+    c.addEventListener('change', () => {
+      if (c.checked) {
+        box.querySelector('input[name="bcrf-rp-mode"][value="space"]').checked = true;
+        syncMode();
+      }
+    });
+  });
+  syncMode();
+
+  box.querySelector('[data-act="cancel"]').addEventListener('click', closeRejectPicker);
+  box.querySelector('[data-act="ok"]').addEventListener('click', async () => {
+    const mode = box.querySelector('input[name="bcrf-rp-mode"]:checked').value;
+    const spaceIds = mode === 'space'
+      ? [...box.querySelectorAll('.bcrf-rp-space:checked')].map((c) => c.value)
+      : [];
+    if (mode === 'space' && !spaceIds.length) {
+      hintEl.textContent = '请至少选择一个空间，或改为全局';
+      return;
+    }
+    const r = await send({ type: 'ADD_REJECT_TAG', tag, spaceIds });
+    if (r.error) { hintEl.textContent = '保存失败：' + r.error; return; }
+    state.settings = r.settings;
+    closeRejectPicker();
+    await refreshAfterRejectChange(video);
+  });
+  const dangerBtn = box.querySelector('.bcrf-rp-btn.danger');
+  if (dangerBtn) {
+    dangerBtn.addEventListener('click', async () => {
+      const r = await send({ type: 'REMOVE_REJECT_TAG', tag });
+      if (r.error) { hintEl.textContent = '移除失败：' + r.error; return; }
+      state.settings = r.settings;
+      closeRejectPicker();
+      await refreshAfterRejectChange(video);
+    });
+  }
+
+  // 定位（避免超出视口/弹窗）
+  const rect = anchor.getBoundingClientRect();
+  const left = Math.min(rect.left, window.innerWidth - 320 - 8);
+  let top = rect.bottom + 6;
+  if (top + box.offsetHeight > window.innerHeight - 8) top = Math.max(8, rect.top - box.offsetHeight - 6);
+  box.style.left = Math.max(8, left) + 'px';
+  box.style.top = top + 'px';
+
+  setTimeout(() => document.addEventListener('click', onRpDocClick, true), 0);
+  document.addEventListener('keydown', onRpEsc, true);
+}
+
+async function refreshAfterRejectChange(video) {
+  const content = $('#modal-content');
+  if (content) renderModalTags(content, video);
+  await loadVideos();
+  if (video && !state.videos.some((x) => x.bvid === video.bvid)) closeModal();
+  renderAll();
 }
 
 async function fetchNativeTags(content, v) {

@@ -31,10 +31,34 @@ function setMsg(text, isError) {
   el.className = 'msg' + (isError ? ' error' : '');
 }
 
-const state = { spaces: [] };
+const state = { spaces: [], settings: null, theme: 'auto', appliedTheme: 'light' };
 
 function splitKeywords(v) {
   return String(v || '').split(/[,，、;；\s]+/).map((s) => s.trim()).filter(Boolean);
+}
+
+/* ---------------- 主题（浅色/深色，与学习空间共享 bcrf_settings.theme） ---------------- */
+
+function systemDark() {
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function applyTheme() {
+  const t = state.theme === 'auto' ? (systemDark() ? 'dark' : 'light') : state.theme;
+  state.appliedTheme = t;
+  document.documentElement.setAttribute('data-theme', t);
+  const btn = document.getElementById('theme-btn');
+  if (btn) {
+    btn.textContent = t === 'dark' ? '☀' : '☾';
+    btn.title = t === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  }
+}
+
+async function toggleTheme() {
+  const next = state.appliedTheme === 'dark' ? 'light' : 'dark';
+  const r = await send({ type: 'UPDATE_FILTER_SETTINGS', patch: { theme: next } });
+  if (!r.error) state.theme = r.settings.theme;
+  applyTheme();
 }
 
 /* ---------------- 渲染 ---------------- */
@@ -79,6 +103,16 @@ function renderCard(sp) {
       '<button type="button" class="btn cb-add">拉黑</button>' +
     '</div>' +
     '<div class="blist cb-list"></div>' +
+    '<div class="rt-box">' +
+      '<button type="button" class="rt-head">▸ 拒绝标签（本空间生效：0）</button>' +
+      '<div class="rt-body hidden">' +
+        '<div class="add-row">' +
+          '<input class="rt-input" placeholder="标签名，如：营销" />' +
+          '<button type="button" class="btn rt-add">拉黑到此空间</button>' +
+        '</div>' +
+        '<div class="rt-list"></div>' +
+      '</div>' +
+    '</div>' +
     '<h3>评论排序权重（合计 100%）</h3>' +
     '<div class="weights">' +
       '<label>评论质量<input type="number" class="w-cq" min="0" max="100" value="' + (sp.sortWeights.commentQuality || 40) + '" /></label>' +
@@ -94,7 +128,29 @@ function renderCard(sp) {
 
   renderBlacklist(card.querySelector('.vb-list'), sp.videoBlacklist || [], 'video', sp.id);
   renderBlacklist(card.querySelector('.cb-list'), sp.creatorBlacklist || [], 'creator', sp.id);
+  renderRejectTags(card, sp);
   updateWeightTotal(card);
+
+  // 折叠/展开本空间生效的拒绝标签
+  const rtHead = card.querySelector('.rt-head');
+  const rtBody = card.querySelector('.rt-body');
+  rtHead.addEventListener('click', () => {
+    const open = rtBody.classList.toggle('hidden');
+    rtHead.textContent = (open ? '▸' : '▾') + rtHead.textContent.slice(1);
+  });
+
+  // 添加标签到本空间的黑名单
+  card.querySelector('.rt-add').addEventListener('click', async () => {
+    const input = card.querySelector('.rt-input');
+    const tag = input.value.trim();
+    if (!tag) { setMsg('请填写标签名', true); return; }
+    const r = await send({ type: 'ADD_REJECT_TAG', tag, spaceIds: [sp.id] });
+    if (r.error) { setMsg('保存失败：' + r.error, true); return; }
+    state.settings = r.settings;
+    input.value = '';
+    setMsg('已将「' + tag + '」加入「' + sp.name + '」的拒绝标签');
+    render();
+  });
 
   // 权重合计提示
   card.querySelectorAll('.weights input').forEach((i) => {
@@ -172,6 +228,47 @@ function renderCard(sp) {
   return card;
 }
 
+/* ---------------- 拒绝标签（空间化，V0.3.2） ---------------- */
+
+function rejectEntriesForSpace(sp) {
+  const list = (state.settings && state.settings.rejectTags) || [];
+  return list
+    .map((t) => (typeof t === 'string' ? { tag: t, scope: 'global' } : t))
+    .filter((e) => e && e.tag && (e.scope !== 'space' || (e.spaceIds || []).includes(sp.id)));
+}
+
+function renderRejectTags(card, sp) {
+  const entries = rejectEntriesForSpace(sp);
+  const head = card.querySelector('.rt-head');
+  if (head) head.textContent = head.textContent.replace(/（\d+）/, '（' + entries.length + '）');
+  const box = card.querySelector('.rt-list');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!entries.length) {
+    box.innerHTML = '<div class="empty">暂无生效的拒绝标签</div>';
+    return;
+  }
+  for (const e of entries) {
+    const chip = document.createElement('span');
+    chip.className = 'rt-chip';
+    const name = document.createElement('span');
+    name.textContent = e.tag;
+    const scope = document.createElement('span');
+    scope.className = 'rt-scope';
+    scope.textContent = e.scope === 'space' ? '仅此空间' : '全局';
+    const x = document.createElement('span');
+    x.className = 'x';
+    x.textContent = '×';
+    x.title = '移除（全局条目从所有空间移除）';
+    x.addEventListener('click', async () => {
+      const r = await send({ type: 'REMOVE_REJECT_TAG', tag: e.tag });
+      if (!r.error) { state.settings = r.settings; render(); }
+    });
+    chip.append(name, scope, x);
+    box.appendChild(chip);
+  }
+}
+
 function renderBlacklist(box, list, kind, spaceId) {
   box.innerHTML = '';
   if (!list.length) {
@@ -243,9 +340,19 @@ $('#space-add').addEventListener('click', async () => {
 });
 
 async function init() {
-  const r = await send({ type: 'GET_SPACES' });
-  if (r.error) { setMsg('读取失败：' + r.error, true); return; }
-  state.spaces = r.spaces;
+  const [spacesR, filterR] = await Promise.all([
+    send({ type: 'GET_SPACES' }),
+    send({ type: 'GET_FILTER_STATE' })
+  ]);
+  if (spacesR.error) { setMsg('读取失败：' + spacesR.error, true); return; }
+  state.spaces = spacesR.spaces;
+  if (!filterR.error) {
+    state.settings = filterR.settings;
+    state.theme = filterR.settings.theme || 'auto';
+  }
+  applyTheme();
+  const themeBtn = document.getElementById('theme-btn');
+  if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
   render();
 }
 
