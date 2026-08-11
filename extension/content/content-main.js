@@ -50,6 +50,34 @@
     el.setAttribute('data-bcr-uname', String(member.uname || '').slice(0, 60));
     el.setAttribute('data-bcr-avatar', String(member.avatar || ''));
     el.setAttribute('data-bcr-content', String((d.content && d.content.message) || '').slice(0, 500));
+    // V0.3X：评论时间 / 点赞 / 回复数（供"社区反馈"与"最新"排序使用；缺失则视为中性）
+    el.setAttribute('data-bcr-like', String(d.like || 0));
+    el.setAttribute('data-bcr-rcount', String(d.rcount || 0));
+    el.setAttribute('data-bcr-ctime', String(d.ctime || ''));
+  }
+
+  // 视频页分区信息：写入 documentElement 属性，供隔离世界做"视频 → 空间"匹配
+  function stampVideo() {
+    const el = document.documentElement;
+    if (!el) return;
+    let tname = '';
+    let bvid = '';
+    const m = location.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
+    if (m) bvid = m[1];
+    try {
+      const st = window.__INITIAL_STATE__;
+      if (st && st.videoData) {
+        tname = String(st.videoData.tname || '');
+        if (!bvid) bvid = String(st.videoData.bvid || '');
+      }
+    } catch (e) { /* 读取失败则回退到 URL */ }
+    if (!tname) {
+      const meta = document.querySelector('meta[name="keywords"]');
+      const kw = meta && meta.content ? String(meta.content).split(',')[0].trim() : '';
+      if (kw) tname = kw;
+    }
+    if (el.getAttribute('data-bcr-video-bvid') !== bvid) el.setAttribute('data-bcr-video-bvid', bvid);
+    if (el.getAttribute('data-bcr-video-tname') !== tname) el.setAttribute('data-bcr-video-tname', tname);
   }
 
   function observeShadow(el) {
@@ -64,6 +92,7 @@
   }
 
   function scan() {
+    stampVideo();
     const host = getCommentsHost();
     observeShadow(host);
     const feed = host && host.shadowRoot && host.shadowRoot.querySelector('#feed');

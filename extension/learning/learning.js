@@ -31,8 +31,11 @@ function esc(s) {
 const state = {
   videos: [],
   hiddenCount: 0,
+  spaceHiddenCount: 0,
   query: '',
   activeTag: '全部',
+  activeSpace: 'all',
+  spaces: [],
   theme: 'auto',
   appliedTheme: 'light',
   settings: null,
@@ -88,6 +91,7 @@ function allTags() {
 
 function filteredVideos() {
   let list = state.videos;
+  if (state.activeSpace !== 'all') list = list.filter((v) => v.spaceId === state.activeSpace);
   if (state.activeTag !== '全部') list = list.filter((v) => (v.tags || []).includes(state.activeTag));
   const q = state.query.trim().toLowerCase();
   if (q) {
@@ -98,6 +102,33 @@ function filteredVideos() {
     );
   }
   return list;
+}
+
+/* ---------------- 空间筛选（V0.3X） ---------------- */
+
+function spaceCount(id) {
+  return state.videos.filter((v) => v.spaceId === id).length;
+}
+
+function renderSpaceFilters() {
+  const box = $('#spaces');
+  box.innerHTML = '';
+  const chips = [['all', '全部空间', '', state.videos.length]];
+  for (const sp of state.spaces) {
+    if (sp && sp.id) chips.push([sp.id, sp.name, sp.icon || '', spaceCount(sp.id)]);
+  }
+  for (const [id, name, icon, count] of chips) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'tag-filter space-filter' + (state.activeSpace === id ? ' active' : '');
+    chip.textContent = (icon ? icon + ' ' : '') + name + '（' + count + '）';
+    chip.title = '只显示「' + name + '」的视频';
+    chip.addEventListener('click', () => {
+      state.activeSpace = id;
+      renderAll();
+    });
+    box.appendChild(chip);
+  }
 }
 
 function renderTagFilters() {
@@ -123,7 +154,12 @@ function renderGrid() {
   grid.innerHTML = '';
   $('#empty').classList.toggle('hidden', list.length > 0);
   let countText = list.length + ' / ' + state.videos.length + ' 个视频';
+  if (state.activeSpace !== 'all') {
+    const sp = state.spaces.find((s) => s.id === state.activeSpace);
+    if (sp) countText += ' · 空间「' + sp.name + '」';
+  }
   if (state.hiddenCount > 0) countText += ' · 已按拒绝标签隐藏 ' + state.hiddenCount;
+  if (state.spaceHiddenCount > 0) countText += ' · 已按空间黑名单隐藏 ' + state.spaceHiddenCount;
   $('#count').textContent = countText;
   for (const v of list) {
     const card = document.createElement('div');
@@ -137,6 +173,7 @@ function renderGrid() {
       '<div class="vcard-body">' +
         '<div class="vcard-title">' + esc(v.title || v.bvid) + '</div>' +
         '<div class="vcard-meta">' +
+          (v.spaceName ? '<span class="space-badge" title="命中空间：' + esc(v.spaceName) + (v.spaceMatched ? '' : '（默认兜底）') + '">' + esc(v.spaceIcon || '') + ' ' + esc(v.spaceName) + '</span>' : '') +
           '<span>' + esc(v.creatorName || '未知UP主') + '</span>' +
           (v.playText ? '<span class="sep">·</span><span>' + esc(v.playText) + '</span>' : '') +
         '</div>' +
@@ -162,6 +199,7 @@ function renderGrid() {
 
 function renderAll() {
   updateBanner();
+  renderSpaceFilters();
   renderTagFilters();
   renderGrid();
 }
@@ -407,7 +445,13 @@ async function loadVideos() {
   if (!r.error && Array.isArray(r.videos)) {
     state.videos = r.videos;
     state.hiddenCount = Number(r.hiddenCount) || 0;
+    state.spaceHiddenCount = Number(r.spaceHiddenCount) || 0;
   }
+}
+
+async function loadSpaces() {
+  const r = await send({ type: 'GET_SPACES' });
+  if (!r.error && Array.isArray(r.spaces)) state.spaces = r.spaces;
 }
 
 async function init() {
@@ -431,7 +475,7 @@ async function init() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.bcrf_videos || changes.bcrf_settings) {
-      loadVideos().then(() => {
+      Promise.all([loadSpaces(), loadVideos()]).then(() => {
         if (!state.currentBvid) renderAll();
       });
     }
@@ -440,7 +484,7 @@ async function init() {
     if (e.key === 'Escape') closeModal();
   });
 
-  await loadVideos();
+  await Promise.all([loadSpaces(), loadVideos()]);
   renderAll();
 }
 

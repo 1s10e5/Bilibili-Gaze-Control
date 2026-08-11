@@ -5,7 +5,7 @@
  *   2. 在评论操作区插入 "+" 标签按钮，点击弹出标签选择菜单
  *   3. 显示评论级标签（最多 4 个，按数量排序）与质疑数
  *   4. 显示作者历史标签统计（用户级）
- *   5. 信誉排序增强（默认关闭，点击页面右下角开关启用）
+ *   5. 空间（V0.3X）：视频 → 空间匹配、空间内评论信誉、评论排序（插件/B站/最新）
  * 数据读写全部通过 chrome.runtime 消息转发给 background（IndexedDB），完全本地。
  */
 'use strict';
@@ -43,6 +43,10 @@
   const state = {
     currentUid: '',
     enabled: false, // 主开关：默认关闭，开启后才显示评论标签 UI
+    spaces: null,        // 全部空间定义
+    videoSpace: null,    // 当前视频命中的空间 {space, matched, keyword}
+    sortMode: 'native',  // native=保留B站排序 / plugin=插件排序 / latest=最新
+    strength: 2,         // 标记强度：1=轻微 2=普通 3=明显
     feed: null,           // bili-comments.shadowRoot > #feed
     seen: new WeakSet(),  // 已处理的评论元素（防重复处理）
     pending: new Map(),   // rpid -> data（待批量查询）
@@ -50,7 +54,7 @@
     cache: new Map(),     // rpid -> QUERY_COMMENTS 结果
     userCache: new Map(), // mid -> QUERY_USERS 结果
     tags: null,           // 全部标签定义
-    sortEnabled: false,
+    orderCounter: 0,      // 原生顺序计数器（给线程打 data-bcr-order）
     menuEl: null,
     flushScheduled: false
   };
@@ -67,7 +71,10 @@
       mid: el.getAttribute('data-bcr-mid') || '',
       uname: el.getAttribute('data-bcr-uname') || '',
       avatar: el.getAttribute('data-bcr-avatar') || '',
-      content: el.getAttribute('data-bcr-content') || ''
+      content: el.getAttribute('data-bcr-content') || '',
+      like: Number(el.getAttribute('data-bcr-like')) || 0,
+      rcount: Number(el.getAttribute('data-bcr-rcount')) || 0,
+      ctime: Number(el.getAttribute('data-bcr-ctime')) || 0
     };
   }
 
@@ -84,7 +91,7 @@
   function ensureCommentsRoot() {
     if (state.feed && !state.feed.isConnected) state.feed = null; // SPA 导航后重建
     if (state.feed) {
-      showSortBar();
+      ensureSpaceBar();
       return;
     }
     const host = document.querySelector('#commentapp bili-comments') || document.querySelector('bili-comments');
@@ -93,7 +100,7 @@
     if (!feed) return;
     state.feed = feed;
     new MutationObserver(debouncedHandleFeedChange).observe(feed, { childList: true, subtree: true });
-    showSortBar();
+    ensureSpaceBar();
     handleFeedChange();
   }
 
@@ -149,8 +156,8 @@
     const rpids = [...new Set(dataList.map((d) => d.rpid))];
     const mids = [...new Set(dataList.map((d) => d.mid).filter(Boolean))];
     const [cRes, uRes] = await Promise.all([
-      send({ type: 'QUERY_COMMENTS', ids: rpids, uid: state.currentUid }),
-      send({ type: 'QUERY_USERS', ids: mids })
+      send({ type: 'QUERY_COMMENTS', ids: rpids, uid: state.currentUid, spaceId: currentSpaceId() }),
+      send({ type: 'QUERY_USERS', ids: mids, spaceId: currentSpaceId() })
     ]);
     if (cRes.error || uRes.error) {
       console.warn('[BCR] 查询失败:', cRes.error || uRes.error);
@@ -164,7 +171,12 @@
       const entry = state.elByRpid.get(d.rpid);
       if (entry) renderComment(entry.el, entry.data, entry.isRoot);
     }
-    if (state.sortEnabled) applySort();
+    ensureSpaceBar();
+    if (state.sortMode !== 'native') applySort();
+  }
+
+  function currentSpaceId() {
+    return (state.videoSpace && state.videoSpace.space && state.videoSpace.space.id) || 'default';
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -212,16 +224,21 @@
     if (!state.enabled) {
       // 功能关闭：移除已注入的 UI（＋按钮、标签行、用户统计）
       closeMenu();
+      const feedRoot = state.feed && state.feed.getRootNode();
+      if (feedRoot && feedRoot !== document) {
+        const bar = feedRoot.querySelector('.bcr-space-bar');
+        if (bar) bar.remove();
+      }
       const ab = sr.querySelector('#footer bili-comment-action-buttons-renderer');
       if (ab && ab.shadowRoot) {
-        const btn = ab.shadowRoot.querySelector('.bcrf-plus-btn');
+        const btn = ab.shadowRoot.querySelector('.bcr-plus-btn');
         if (btn) btn.remove();
       }
       const main = (sr.querySelector('#body') || sr).querySelector('#main');
       if (main) {
-        const tagsRow = main.querySelector('.bcrf-tags');
+        const tagsRow = main.querySelector('.bcr-tags');
         if (tagsRow) tagsRow.remove();
-        const statsRow = main.querySelector('.bcrf-user-stats');
+        const statsRow = main.querySelector('.bcr-user-stats');
         if (statsRow) statsRow.remove();
       }
       return;
@@ -312,6 +329,15 @@
   function renderUserStats(statsRow, data) {
     statsRow.innerHTML = '';
     const st = state.userCache.get(data.mid);
+    // 空间内信誉（V0.3X）：无评价数据 = 中性，不显示
+    if (st && st.reputation && st.reputation.count > 0) {
+      const score = st.reputation.score;
+      const rep = document.createElement('span');
+      rep.className = 'bcr-stat rep' + (score >= 0 ? ' pos' : ' neg');
+      rep.textContent = '信誉 ' + (score >= 0 ? '+' : '') + score;
+      rep.title = '「' + (currentSpaceName()) + '」空间内信誉\n基于 ' + st.reputation.count + ' 条本地标记计算（含时间衰减）\n高信誉上移 · 无评价中性 · 低信誉下沉';
+      statsRow.appendChild(rep);
+    }
     if (!st || !st.tags || !st.tags.length) return;
     const top = st.tags.slice(0, 4);
     statsRow.title = '该用户历史标签统计：\n' + st.tags.slice(0, 10).map((t) => t.name + ' ×' + t.count).join('\n');
@@ -321,6 +347,10 @@
       s.textContent = t.name + ' ×' + t.count;
       statsRow.appendChild(s);
     }
+  }
+
+  function currentSpaceName() {
+    return (state.videoSpace && state.videoSpace.space && state.videoSpace.space.name) || '默认空间';
   }
 
   /* ---------------- 标签菜单 ---------------- */
@@ -343,7 +373,7 @@
     const head = document.createElement('div');
     head.className = 'bcr-menu-head';
     const title = document.createElement('span');
-    title.textContent = '标记评论';
+    title.textContent = '标记评论 · ' + currentSpaceName();
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'bcr-menu-close';
@@ -352,12 +382,40 @@
     head.append(title, closeBtn);
     menu.appendChild(head);
 
-    const groups = [['positive', '正向'], ['neutral', '中性'], ['negative', '负向']];
-    for (const [cat, catName] of groups) {
-      const list = state.tags.filter((t) => t.category === cat);
+    // 标记强度（V0.3X）：轻微 / 普通 / 明显，作用于本次标记的权重
+    const strengthRow = document.createElement('div');
+    strengthRow.className = 'bcr-strength';
+    const sLabel = document.createElement('span');
+    sLabel.className = 'bcr-strength-label';
+    sLabel.textContent = '强度';
+    strengthRow.appendChild(sLabel);
+    for (const [val, label, hint] of [[1, '轻微', '权重 ×0.5'], [2, '普通', '权重 ×1'], [3, '明显', '权重 ×1.5']]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bcr-strength-btn' + (state.strength === val ? ' on' : '');
+      btn.textContent = label;
+      btn.title = hint;
+      btn.addEventListener('click', () => {
+        state.strength = val;
+        strengthRow.querySelectorAll('.bcr-strength-btn').forEach((b) => b.classList.toggle('on', b === btn));
+      });
+      strengthRow.appendChild(btn);
+    }
+    menu.appendChild(strengthRow);
+
+    // 标签按三个层次分组（内容质量 / 行为质量 / 信息价值）+ 通用偏好
+    const groups = [
+      ['content', '内容质量'],
+      ['behavior', '行为质量'],
+      ['value', '信息价值'],
+      ['general', '通用偏好']
+    ];
+    for (const [level, catName] of groups) {
+      const list = state.tags.filter((t) => (t.level || 'general') === level);
       if (!list.length) continue;
       const gTitle = document.createElement('div');
       gTitle.className = 'bcr-menu-group-title';
+      gTitle.classList.add('level-' + level);
       gTitle.textContent = catName;
       menu.appendChild(gTitle);
       const gRow = document.createElement('div');
@@ -382,6 +440,8 @@
             uid: state.currentUid,
             rpid: data.rpid,
             tagId: t.tag_id,
+            spaceId: currentSpaceId(),
+            strength: state.strength,
             videoId: getVideoId(),
             comment: { mid: data.mid, uname: data.uname, avatar: data.avatar, content: data.content }
           });
@@ -458,8 +518,8 @@
 
   async function refreshAfterChange(data) {
     const [cRes, uRes] = await Promise.all([
-      send({ type: 'QUERY_COMMENTS', ids: [data.rpid], uid: state.currentUid }),
-      send({ type: 'QUERY_USERS', ids: [data.mid] })
+      send({ type: 'QUERY_COMMENTS', ids: [data.rpid], uid: state.currentUid, spaceId: currentSpaceId() }),
+      send({ type: 'QUERY_USERS', ids: [data.mid], spaceId: currentSpaceId() })
     ]);
     if (!cRes.error && cRes.comments && cRes.comments[data.rpid]) {
       state.cache.set(data.rpid, cRes.comments[data.rpid]);
@@ -473,70 +533,182 @@
     for (const [rpid, e] of state.elByRpid) {
       if (rpid !== data.rpid && e.data.mid === data.mid) renderComment(e.el, e.data, e.isRoot);
     }
-    if (state.sortEnabled) applySort();
+    if (state.sortMode !== 'native') applySort();
   }
 
-  /* ---------------- 信誉排序增强 ---------------- */
+  /* ---------------- 空间与评论排序（V0.3X） ---------------- */
 
+  // 线程原生顺序标记（B站排序模式据此还原，懒加载的新评论自然排在后面）
+  function ensureOrderIndex(thread) {
+    if (!thread.hasAttribute('data-bcr-order')) {
+      thread.setAttribute('data-bcr-order', String(state.orderCounter++));
+    }
+    return Number(thread.getAttribute('data-bcr-order')) || 0;
+  }
+
+  // 社区反馈：B站点赞 / 回复（soft 归一化到 [-100, 100]）
+  function communityScore(data) {
+    const like = Number(data.like) || 0;
+    const rcount = Number(data.rcount) || 0;
+    const raw = like * 0.8 + rcount * 2.5;
+    return Math.round(100 * Math.tanh(raw / 25));
+  }
+
+  // 时间因素：越新越靠前，但避免"十年老帖永远压顶"
+  function timeScore(data) {
+    const ctime = Number(data.ctime) || 0;
+    if (!ctime) return 0; // 未知 = 中性
+    const ageDays = (Date.now() / 1000 - ctime) / 86400;
+    if (ageDays < 30) return 12;
+    if (ageDays < 180) return 4;
+    if (ageDays < 365) return 0;
+    if (ageDays < 730) return -8;
+    return -18;
+  }
+
+  // 最终排序分 = 评论质量×40% + 评论者空间信誉×35% + 社区反馈×15% + 时间×10%
+  // （权重来自当前空间的 sortWeights，可在空间管理中调整）
   function scoreOf(data) {
-    const tags = state.cache.get(data.rpid);
-    let s = 0;
-    if (tags && tags.tags) {
-      for (const t of tags.tags) {
-        const w = t.weight || (t.category === 'positive' ? 2 : t.category === 'negative' ? -2 : 0);
-        s += (t.count - (t.challenge || 0)) * w;
-      }
-    }
+    const w = (state.videoSpace && state.videoSpace.space && state.videoSpace.space.sortWeights) || {};
+    const cq = (state.cache.get(data.rpid) || {}).quality || 0;
     const u = state.userCache.get(data.mid);
-    if (u && u.tags) {
-      for (const t of u.tags) {
-        const w = t.category === 'positive' ? 2 : t.category === 'negative' ? -2 : 0;
-        s += t.count * w * 0.5;
-      }
-    }
-    return s;
+    const rep = (u && u.reputation) ? u.reputation.score : 0;
+    const fb = communityScore(data);
+    const tm = timeScore(data);
+    const total = Math.round(
+      (cq * (w.commentQuality || 40) + rep * (w.commenterReputation || 35) + fb * (w.communityFeedback || 15) + tm * (w.time || 10)) / 100
+    );
+    return { total, parts: { cq, rep, fb, tm } };
+  }
+
+  const fmtScore = (n) => (n >= 0 ? '+' : '') + n;
+
+  // 排序解释（悬停显示，便于调参）——仅插件排序模式下设置
+  function setExplanation(thread, data, score) {
+    const cr = thread.shadowRoot && thread.shadowRoot.querySelector('bili-comment-renderer');
+    const target = cr || thread;
+    const lines = [
+      '「' + currentSpaceName() + '」插件排序：' + fmtScore(score.total),
+      '评论质量：' + fmtScore(score.parts.cq),
+      '评论者空间信誉：' + fmtScore(score.parts.rep),
+      '社区反馈（赞/回复）：' + fmtScore(score.parts.fb),
+      '时间：' + fmtScore(score.parts.tm)
+    ];
+    target.title = lines.join('\n');
   }
 
   function applySort() {
-    if (!state.sortEnabled || !state.feed) return;
+    if (!state.feed) return;
     const threads = [...state.feed.querySelectorAll('bili-comment-thread-renderer')];
     if (threads.length < 2) return;
     const scored = threads.map((th) => {
+      ensureOrderIndex(th);
       const cr = th.shadowRoot && th.shadowRoot.querySelector('bili-comment-renderer');
       const d = cr && readData(cr);
-      return { th, score: d ? scoreOf(d) : -Infinity };
+      return { th, d, idx: ensureOrderIndex(th) };
     });
-    scored.sort((a, b) => b.score - a.score);
+    if (state.sortMode === 'native') {
+      scored.sort((a, b) => a.idx - b.idx); // 还原 B站原生加载顺序
+    } else if (state.sortMode === 'latest') {
+      scored.sort((a, b) => ((Number(b.d && b.d.ctime) || 0) - (Number(a.d && a.d.ctime) || 0)) || (a.idx - b.idx));
+    } else {
+      scored.forEach((s) => { s.score = s.d ? scoreOf(s.d) : null; });
+      scored.sort((a, b) => {
+        if (!a.score && !b.score) return a.idx - b.idx;
+        if (!a.score) return 1;
+        if (!b.score) return -1;
+        return (b.score.total - a.score.total) || (a.idx - b.idx);
+      });
+    }
     for (const s of scored) state.feed.appendChild(s.th); // appendChild 移动节点实现排序
+    if (state.sortMode === 'plugin') {
+      for (const s of scored) {
+        if (s.d && s.score) setExplanation(s.th, s.d, s.score);
+      }
+    }
   }
 
-  let sortBar = null;
+  // 评论区顶部空间条：空间名 + 排序模式（V0.3 空间识别状态）
+  function ensureSpaceBar() {
+    if (!state.enabled || !state.feed) return;
+    const root = state.feed.getRootNode();
+    if (!root || root === document) return; // #feed 应位于 bili-comments 的 shadowRoot 内
+    let bar = root.querySelector('.bcr-space-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'bcr-space-bar';
+      root.insertBefore(bar, state.feed);
+    }
+    const space = (state.videoSpace && state.videoSpace.space) || null;
+    const badge = document.createElement('span');
+    badge.className = 'bcr-space-badge';
+    badge.textContent = (space ? (space.icon || '') + ' ' + space.name : '默认空间');
+    const kw = state.videoSpace && state.videoSpace.keyword;
+    const matchNote = state.videoSpace && state.videoSpace.matched
+      ? ('按' + ((document.documentElement.getAttribute('data-bcr-video-tname') && kw) ? '分区/标签' : '标签') + '「' + kw + '」匹配')
+      : '未命中自定义空间，使用默认空间';
+    badge.title = '当前评论空间：' + (space ? space.name : '默认空间') + '\n' + matchNote + '\n空间决定评论标记与信誉的归属';
 
-  function showSortBar() {
-    if (sortBar) sortBar.style.display = '';
+    let modes = bar.querySelector('.bcr-sort-modes');
+    if (!modes) {
+      modes = document.createElement('div');
+      modes.className = 'bcr-sort-modes';
+      bar.appendChild(modes);
+    }
+    modes.innerHTML = '';
+    for (const [mode, label] of [['native', 'B站排序'], ['plugin', '插件排序'], ['latest', '最新']]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bcr-sort-mode' + (state.sortMode === mode ? ' on' : '');
+      btn.textContent = label;
+      btn.title = mode === 'native' ? '保留 B 站原始排序' : mode === 'plugin' ? '按本地空间信誉增强排序（不删除评论）' : '按评论时间排序';
+      btn.addEventListener('click', () => {
+        state.sortMode = mode;
+        ensureSpaceBar();
+        applySort();
+      });
+      modes.appendChild(btn);
+    }
   }
 
-  function setupSortBar() {
-    const bar = document.createElement('div');
-    bar.className = 'bcr-sort-bar';
-    bar.style.display = 'none';
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'bcr-sort-toggle';
-    toggle.textContent = '信誉排序：关';
-    toggle.title = '按本地标签统计增强排序（不替换 B 站原生排序）';
-    toggle.addEventListener('click', () => {
-      state.sortEnabled = !state.sortEnabled;
-      toggle.textContent = '信誉排序：' + (state.sortEnabled ? '开' : '关');
-      toggle.classList.toggle('on', state.sortEnabled);
-      if (state.sortEnabled) applySort();
+  // 视频页上下文（分区名/标签）变化时重新匹配空间（SPA 导航）
+  async function loadSpaceContext() {
+    const tname = document.documentElement.getAttribute('data-bcr-video-tname') || '';
+    const tags = collectPageVideoTags();
+    const r = await send({ type: 'MATCH_VIDEO_SPACE', tname, tags });
+    if (r.error || !r.space) return;
+    const changed = !state.videoSpace || state.videoSpace.space.id !== r.space.id;
+    state.videoSpace = { space: r.space, matched: r.matched, keyword: r.keyword };
+    if (changed) {
+      // 空间变化后，评论标签/信誉/排序全部按新空间重新查询
+      state.cache.clear();
+      state.userCache.clear();
+      state.seen = new WeakSet();
+      state.elByRpid.clear();
+      state.pending.clear();
+      state.feed = null; // 强制重新扫描
+      ensureCommentsRoot();
+    }
+    ensureSpaceBar();
+  }
+
+  function collectPageVideoTags() {
+    const out = [];
+    document.querySelectorAll('.tag-panel a.tag-link, .tag-panel .tag-link, .tag-panel li.tag-link').forEach((a) => {
+      const t = (a.textContent || '').trim();
+      if (t && !out.includes(t)) out.push(t);
     });
-    const info = document.createElement('span');
-    info.className = 'bcr-sort-info';
-    info.textContent = '本地标签增强排序';
-    bar.append(toggle, info);
-    document.body.appendChild(bar);
-    sortBar = bar;
+    return out;
+  }
+
+  let lastVideoCtx = '';
+  function watchVideoContext() {
+    const ctx = (document.documentElement.getAttribute('data-bcr-video-bvid') || '') + '|' +
+      (document.documentElement.getAttribute('data-bcr-video-tname') || '') + '|' + location.pathname;
+    if (ctx !== lastVideoCtx) {
+      lastVideoCtx = ctx;
+      loadSpaceContext();
+    }
   }
 
   /* ---------------- 初始化 ---------------- */
@@ -557,22 +729,28 @@
     state.currentUid = await resolveCurrentUser();
     const fs = await send({ type: 'GET_FILTER_STATE' });
     if (!fs.error && fs.settings) state.enabled = !!(fs.settings && fs.settings.enabled);
+    lastVideoCtx = (document.documentElement.getAttribute('data-bcr-video-bvid') || '') + '|' +
+      (document.documentElement.getAttribute('data-bcr-video-tname') || '') + '|' + location.pathname;
+    loadSpaceContext();
     // 监听轻 DOM：等待评论区容器挂载 / SPA 重建
     new MutationObserver(debounce(ensureCommentsRoot, 300)).observe(document.body || document.documentElement, { childList: true, subtree: true });
     ensureCommentsRoot();
-    setInterval(ensureCommentsRoot, 3000); // 兜底轮询（懒加载/自定义元素升级）
-    setupSortBar();
+    setInterval(() => { ensureCommentsRoot(); watchVideoContext(); }, 3000); // 兜底轮询（懒加载/自定义元素升级/SPA 导航）
   }
 
-  // 主开关变化：开启后渲染已有评论标签，关闭后隐藏
+  // 主开关变化：开启后渲染已有评论标签与空间条，关闭后隐藏
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes.bcrf_settings) return;
     const s = changes.bcrf_settings.newValue;
     state.enabled = !!(s && s.enabled);
+    if (state.enabled && !state.videoSpace) loadSpaceContext();
     for (const [, e] of state.elByRpid) {
       renderComment(e.el, e.data, e.isRoot);
     }
-    if (sortBar) sortBar.style.display = state.enabled ? '' : 'none';
+    if (state.enabled) {
+      ensureSpaceBar();
+      if (state.sortMode !== 'native') applySort();
+    }
   });
 
   init();

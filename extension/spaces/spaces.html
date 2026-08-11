@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>空间管理 — Bilibili 评论信誉增强</title>
+  <link rel="stylesheet" href="spaces.css" />
+</head>
+<body>
+  <header>
+    <h1>空间管理</h1>
+    <p class="sub">评论信誉按空间隔离 · 每个空间独立管理分区匹配、黑名单与排序权重 · 完全本地运行</p>
+  </header>
+  <main>
+    <section class="card intro-card">
+      <div class="hint">
+        空间决定"在哪里判断"：B 站视频命中某个空间后，其评论区使用的标签、用户信誉与排序权重都来自该空间；
+        在视频页评论区顶部可以看到当前命中的空间。未命中任何自定义空间时使用默认空间。
+        空间内黑名单同样作用于学习空间：命中空间黑名单的视频不会再出现在学习列表里。
+      </div>
+      <div class="btn-row">
+        <button id="space-add" class="btn primary" type="button">＋ 新建空间</button>
+      </div>
+    </section>
+    <div id="space-list"></div>
+    <div id="msg" class="msg"></div>
+  </main>
+  <script src="spaces.js"></script>
+</body>
+</html>

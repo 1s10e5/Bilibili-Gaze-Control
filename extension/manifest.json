@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Bilibili 评论信誉增强（本地版）",
-  "version": "0.3.0",
-  "description": "本地评论信誉辅助 + 学习信息过滤器：用户自主标记评论、按本地规则静默过滤首页推荐流。完全本地运行，不连接任何云端服务器。",
+  "version": "0.3.1",
+  "description": "本地评论信誉辅助 + 学习信息过滤器：空间化评论信誉（V0.3X）、用户自主标记评论、按本地规则静默过滤首页推荐流。完全本地运行，不连接任何云端服务器。",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
   "host_permissions": ["https://*.bilibili.com/*"],

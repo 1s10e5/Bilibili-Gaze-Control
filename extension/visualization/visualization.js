@@ -49,6 +49,23 @@
     try { return new Date(ts).toLocaleString(); } catch (e) { return ''; }
   }
 
+  // V0.3X：空间名映射（空间存 chrome.storage.local，不在 IndexedDB 中）
+  let spaceMap = new Map();
+  (async () => {
+    try {
+      const s = await chrome.storage.local.get('bcr_spaces');
+      const list = Array.isArray(s.bcr_spaces) ? s.bcr_spaces : [];
+      spaceMap = new Map(list.map((sp) => [sp.id, sp]));
+      if (ctx) renderOverview(ctx); // 空间名加载完成后重绘
+    } catch (e) { /* 忽略 */ }
+  })();
+
+  function spaceNameOf(record) {
+    const id = record && record.space_id ? String(record.space_id) : 'default';
+    const sp = spaceMap.get(id);
+    return sp ? ((sp.icon || '') + ' ' + sp.name) : (id === 'default' ? '默认空间' : id);
+  }
+
   function tagName(tagMap, tid) {
     const t = tagMap.get(tid);
     return t ? t.name : tid;
@@ -182,6 +199,7 @@
         '<div class="mark-comment">' + esc(cm ? cm.content : '（评论文本未保存）') + '</div>' +
         '<div class="mark-meta">' +
           ms.map((m) => '<span class="chip mini">' + esc(tagName(ctx.tagMap, m.tag_id)) + '</span>').join('') +
+          '<span class="chip mini space">' + esc(spaceNameOf(m0)) + '</span>' +
           (bv ? '<a class="mark-video" href="' + videoUrl(bv) + '" target="_blank" rel="noopener">' + esc(bv) + '</a>' : '') +
           '<span class="mark-time">' + fmtTime(m0.create_time) + '</span>' +
         '</div>' +

@@ -89,6 +89,7 @@ h1 { font-size: 22px; color: #fb7299; }
   color: #61666d;
 }
 .chip.mini { padding: 1px 8px; font-size: 11px; background: #fdeef3; color: #fb7299; }
+.chip.mini.space { background: #eef4ff; color: #2b6cb0; }
 
 /* 视频 / 用户 分组块 */
 .block {

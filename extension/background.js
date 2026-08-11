@@ -8,26 +8,117 @@
 const DB_NAME = 'bcr_db';
 const DB_VERSION = 1;
 
-// 默认标签（用户确认的 15 个：喜欢/有趣/欢乐/搞笑/疑惑/争议/奇怪/虚假/引战/反串/水平低/水平高/有威望/错误/正确）
+// 默认标签（V0.3X 起按三个层次组织：内容质量 / 行为质量 / 信息价值，另加通用偏好。
+// level 用于标签菜单分组与信誉语义；category 仅用于 UI 配色；weight 用于信誉/排序计算。）
 const DEFAULT_TAGS = [
-  { tag_id: 'liked',         name: '喜欢的',   category: 'neutral',  weight: 0 },
-  { tag_id: 'funny',         name: '有趣的',   category: 'positive', weight: 2 },
-  { tag_id: 'joyful',        name: '欢乐的',   category: 'positive', weight: 2 },
-  { tag_id: 'hilarious',     name: '搞笑的',   category: 'positive', weight: 2 },
-  { tag_id: 'confused',      name: '疑惑',     category: 'neutral',  weight: 0 },
-  { tag_id: 'controversial', name: '争议',     category: 'neutral',  weight: 0 },
-  { tag_id: 'weird',         name: '奇怪的',   category: 'neutral',  weight: 0 },
-  { tag_id: 'fake',          name: '虚假的',   category: 'negative', weight: -3 },
-  { tag_id: 'flamewar',      name: '引战的',   category: 'negative', weight: -2 },
-  { tag_id: 'counterfeit',   name: '反串的',   category: 'negative', weight: -2 },
-  { tag_id: 'lowskill',      name: '水平低的', category: 'negative', weight: -3 },
-  { tag_id: 'skilled',       name: '水平高的', category: 'positive', weight: 3 },
-  { tag_id: 'prestigious',   name: '有威望的', category: 'positive', weight: 3 },
-  { tag_id: 'wrong',         name: '错误的',   category: 'negative', weight: -2 },
-  { tag_id: 'correct',       name: '正确的',   category: 'positive', weight: 2 }
+  // 内容质量
+  { tag_id: 'correct',       name: '正确的',     category: 'positive', weight: 2,  level: 'content' },
+  { tag_id: 'wrong',         name: '错误的',     category: 'negative', weight: -2, level: 'content' },
+  { tag_id: 'skilled',       name: '水平高的',   category: 'positive', weight: 3,  level: 'content' },
+  { tag_id: 'lowskill',      name: '水平低的',   category: 'negative', weight: -3, level: 'content' },
+  { tag_id: 'fake',          name: '虚假的',     category: 'negative', weight: -3, level: 'content' },
+  { tag_id: 'informative',   name: '信息丰富的', category: 'positive', weight: 2,  level: 'content' },
+  { tag_id: 'thin',          name: '信息不足的', category: 'negative', weight: -1, level: 'content' },
+  { tag_id: 'clear',         name: '解释清晰的', category: 'positive', weight: 2,  level: 'content' },
+  { tag_id: 'confusing',     name: '解释混乱的', category: 'negative', weight: -2, level: 'content' },
+  // 行为质量
+  { tag_id: 'flamewar',      name: '引战的',     category: 'negative', weight: -2, level: 'behavior' },
+  { tag_id: 'counterfeit',   name: '反串的',     category: 'negative', weight: -2, level: 'behavior' },
+  { tag_id: 'attack',        name: '攻击的',     category: 'negative', weight: -2, level: 'behavior' },
+  { tag_id: 'spam',          name: '刷屏的',     category: 'negative', weight: -1, level: 'behavior' },
+  { tag_id: 'meaningless',   name: '无意义的',   category: 'negative', weight: -2, level: 'behavior' },
+  // 信息价值
+  { tag_id: 'funny',         name: '有趣的',     category: 'positive', weight: 1,  level: 'value' },
+  { tag_id: 'joyful',        name: '欢乐的',     category: 'positive', weight: 1,  level: 'value' },
+  { tag_id: 'hilarious',     name: '搞笑的',     category: 'positive', weight: 1,  level: 'value' },
+  { tag_id: 'inspiring',     name: '有启发的',   category: 'positive', weight: 3,  level: 'value' },
+  { tag_id: 'supplementary', name: '补充知识',   category: 'positive', weight: 2,  level: 'value' },
+  { tag_id: 'question',      name: '提出问题',   category: 'positive', weight: 1,  level: 'value' },
+  { tag_id: 'resource',      name: '提供资料',   category: 'positive', weight: 2,  level: 'value' },
+  { tag_id: 'prestigious',   name: '有威望的',   category: 'positive', weight: 3,  level: 'value' },
+  // 通用偏好（中性）
+  { tag_id: 'liked',         name: '喜欢的',     category: 'neutral',  weight: 0,  level: 'general' },
+  { tag_id: 'confused',      name: '疑惑',       category: 'neutral',  weight: 0,  level: 'general' },
+  { tag_id: 'controversial', name: '争议',       category: 'neutral',  weight: 0,  level: 'general' },
+  { tag_id: 'weird',         name: '奇怪的',     category: 'neutral',  weight: 0,  level: 'general' }
 ];
 
 let dbPromise = null;
+
+/* ---------- 空间（V0.3X） ----------
+ * 空间是规则容器：B 站分区/标签匹配、空间内视频黑名单、UP 主黑名单、评论排序权重。
+ * 评论记录与信誉全部按空间隔离。数据存 chrome.storage.local（key: bcr_spaces）。
+ * 内置"默认空间"（id='default'）不可删除，是视频未命中任何用户空间时的兜底。
+ */
+const SPACES_KEY = 'bcr_spaces';
+
+const DEFAULT_SPACE = {
+  id: 'default',
+  name: '默认空间',
+  icon: '◎',
+  builtin: true,
+  includedKeywords: [], // 命中任一关键词（分区名/视频标签）即匹配
+  excludedKeywords: [], // 命中任一关键词则不匹配（优先级高于 included）
+  videoBlacklist: [],   // [{bvid, name, createdAt}]
+  creatorBlacklist: [], // [{mid, name, reason, createdAt}]
+  sortWeights: { commentQuality: 40, commenterReputation: 35, communityFeedback: 15, time: 10 },
+  createdAt: 0,
+  updatedAt: 0
+};
+
+function normalizeSpace(sp) {
+  const base = Object.assign({}, DEFAULT_SPACE, sp || {}, {
+    includedKeywords: Array.isArray((sp || {}).includedKeywords) ? sp.includedKeywords : [],
+    excludedKeywords: Array.isArray((sp || {}).excludedKeywords) ? sp.excludedKeywords : [],
+    videoBlacklist: Array.isArray((sp || {}).videoBlacklist) ? sp.videoBlacklist : [],
+    creatorBlacklist: Array.isArray((sp || {}).creatorBlacklist) ? sp.creatorBlacklist : [],
+    sortWeights: Object.assign({}, DEFAULT_SPACE.sortWeights, ((sp || {}).sortWeights) || {})
+  });
+  base.name = String(base.name || '').trim() || '未命名空间';
+  base.icon = String(base.icon || '').trim() || (base.id === 'default' ? '◎' : '□');
+  return base;
+}
+
+async function getSpaces() {
+  const s = (await chrome.storage.local.get(SPACES_KEY))[SPACES_KEY];
+  let list = Array.isArray(s) ? s.map(normalizeSpace) : [];
+  if (!list.some((x) => x.id === 'default')) {
+    list.unshift(normalizeSpace(DEFAULT_SPACE));
+  }
+  await chrome.storage.local.set({ [SPACES_KEY]: list });
+  return list;
+}
+
+async function saveSpaces(list) {
+  await chrome.storage.local.set({ [SPACES_KEY]: list });
+  return list;
+}
+
+// 判断视频是否匹配某空间。返回 null=不匹配；否则 {matched, keyword}
+function spaceMatchScore(space, tname, tags) {
+  const pool = [tname, ...(tags || [])].filter(Boolean).map(String);
+  const hay = pool.join('|');
+  for (const kw of space.excludedKeywords || []) {
+    if (kw && hay.includes(kw)) return null;
+  }
+  const inc = space.includedKeywords || [];
+  if (!inc.length) return { matched: false, keyword: '' };
+  for (const kw of inc) {
+    if (kw && hay.includes(kw)) return { matched: true, keyword: kw };
+  }
+  return null;
+}
+
+// 视频 → 空间匹配：用户空间优先（首个命中），全部未命中则落到默认空间
+function matchVideoSpace(spaces, tname, tags) {
+  const list = (spaces || []).filter((s) => s.id !== 'default');
+  for (const s of list) {
+    const m = spaceMatchScore(s, tname, tags);
+    if (m) return { space: s, matched: m.matched, keyword: m.keyword };
+  }
+  const def = (spaces || []).find((s) => s.id === 'default') || DEFAULT_SPACE;
+  return { space: def, matched: false, keyword: '' };
+}
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -102,12 +193,100 @@ function getAllByIndex(store, index, value) {
 function put(store, value) { return tx(store, 'readwrite', (s) => { s.put(value); }); }
 function del(store, key) { return tx(store, 'readwrite', (s) => { s.delete(key); }); }
 
-// 补种默认标签（用于旧数据库：已建库但 tags 表为空的情况）
+// 补种默认标签（用于旧数据库：已建库但 tags 表为空的情况；已有标签缺 level 时补齐）
 async function seedDefaultTags() {
   for (const t of DEFAULT_TAGS) {
     const ex = await get('tags', t.tag_id);
     if (!ex) await put('tags', t);
+    else if (!ex.level) await put('tags', Object.assign({}, ex, { level: t.level, weight: ex.weight || t.weight }));
   }
+}
+
+/* ---------- 空间信誉 / 评论质量（V0.3X） ---------- */
+
+// 记录强度：1=轻微 2=普通 3=明显（默认普通）
+const STRENGTH_MULT = { 1: 0.5, 2: 1, 3: 1.5 };
+
+function strengthMult(r) {
+  const m = STRENGTH_MULT[Number(r && r.strength)];
+  return m || 1;
+}
+
+// 信誉衰减：近期评价权重大于历史评价，但旧数据不完全消失
+function decayFactor(ts) {
+  const age = Date.now() - Number(ts || 0);
+  if (!(age > 0)) return 1;
+  const year = 365 * 24 * 3600 * 1000;
+  if (age < year) return 1;
+  if (age < 2 * year) return 0.7;
+  if (age < 3 * year) return 0.4;
+  return 0.2;
+}
+
+// 记录是否属于某空间（旧记录无 space_id 视为默认空间）
+function recordInSpace(r, spaceId) {
+  const sid = String(r && r.space_id ? r.space_id : 'default');
+  return sid === String(spaceId || 'default');
+}
+
+const tagRowCache = new Map(); // 内存缓存标签权重（导入标签后清空）
+async function tagRowWeight(tagId) {
+  if (tagRowCache.has(tagId)) return tagRowCache.get(tagId);
+  const t = await get('tags', String(tagId || ''));
+  const w = t ? (Number(t.weight) || 0) : 0;
+  tagRowCache.set(tagId, w);
+  return w;
+}
+
+// 评论者空间信誉：raw = Σ(标签权重 × 强度 × 时间衰减)，再 soft 归一化到 [-100, 100]
+// 无评价数据 = 0（中性），高信誉为正、低信誉为负。
+async function computeSpaceReputation(mid, spaceId) {
+  const records = (await getAllByIndex('records', 'target_user_id', String(mid || '')))
+    .filter((r) => recordInSpace(r, spaceId));
+  let raw = 0;
+  let count = 0;
+  for (const r of records) {
+    const w = await tagRowWeight(r.tag_id);
+    raw += w * strengthMult(r) * decayFactor(r.create_time || r.imported_at || Date.now());
+    count += 1;
+  }
+  const score = Math.round(100 * Math.tanh(raw / 10));
+  return { score, count, raw: Math.round(raw * 10) / 10 };
+}
+
+// 评论自身质量：基于本空间内该评论的标签聚合（质疑数削减），再加"最低信息量"微调。
+// records 应为该评论在本空间的全部标记；challengeCounts: tag_id -> 质疑数
+async function computeCommentQuality(records, challengeCounts, contentLen) {
+  const byTag = new Map(); // tag_id -> {records: [], challenges: 0}
+  for (const r of records) {
+    const e = byTag.get(r.tag_id) || { records: [], challenges: 0 };
+    e.records.push(r);
+    byTag.set(r.tag_id, e);
+  }
+  const chEntries = challengeCounts instanceof Map
+    ? [...challengeCounts.entries()]
+    : Object.entries(challengeCounts || {});
+  for (const [tid, chs] of chEntries) {
+    if (byTag.has(tid)) byTag.get(tid).challenges = Number(chs) || 0;
+  }
+  let raw = 0;
+  for (const [, e] of byTag) {
+    const w = await tagRowWeight(e.records[0].tag_id);
+    const count = e.records.length;
+    const effective = Math.max(0, count - e.challenges);
+    if (!effective) continue;
+    const avgMult = e.records.reduce((s, r) => s + strengthMult(r), 0) / count;
+    raw += w * effective * avgMult;
+  }
+  // 最低信息量微调（纯本地启发式，不涉及 AI）：过短评论压低、长内容轻微加分
+  const len = Number(contentLen) || 0;
+  let bonus = 0;
+  if (len > 0 && len < 6) bonus = -8;
+  else if (len > 0 && len < 15) bonus = -3;
+  else if (len >= 80) bonus = 4;
+  else if (len >= 200) bonus = 6;
+  const score = Math.max(-100, Math.min(100, Math.round(100 * Math.tanh(raw / 8)) + bonus));
+  return { score, raw: Math.round(raw * 10) / 10, recordCount: records.length };
 }
 
 /* ---------- 消息处理 ---------- */
@@ -144,6 +323,18 @@ async function handle(msg) {
     case 'QUERY_USERS': return handleQueryUsers(msg);
     case 'ADD_RECORD': return handleAddRecord(msg);
     case 'TOGGLE_CHALLENGE': return handleToggleChallenge(msg);
+    // 空间（V0.3X）
+    case 'GET_SPACES': {
+      const spaces = await getSpaces();
+      return { ok: true, spaces, defaultId: 'default' };
+    }
+    case 'SAVE_SPACE': return handleSaveSpace(msg);
+    case 'DELETE_SPACE': return handleDeleteSpace(msg);
+    case 'MATCH_VIDEO_SPACE': {
+      const spaces = await getSpaces();
+      const m = matchVideoSpace(spaces, String(msg.tname || ''), Array.isArray(msg.tags) ? msg.tags : []);
+      return { ok: true, space: normalizeSpace(m.space), matched: m.matched, keyword: m.keyword };
+    }
     case 'DB_STATS': return handleDbStats();
     case 'EXPORT': return handleExport();
     case 'IMPORT': return handleImport(msg);
@@ -178,12 +369,62 @@ async function handle(msg) {
   }
 }
 
+/* ---------- 空间 CRUD（V0.3X） ---------- */
+
+async function handleSaveSpace(msg) {
+  const sp = msg.space || {};
+  const spaces = await getSpaces();
+  const id = String(sp.id || '');
+  let target = spaces.find((x) => x.id === id);
+  const now = Date.now();
+  if (!target) {
+    target = normalizeSpace(Object.assign({}, DEFAULT_SPACE, sp, {
+      id: id || 'space_' + Math.random().toString(36).slice(2, 8),
+      builtin: false,
+      createdAt: now
+    }));
+    spaces.push(target);
+  } else {
+    const clean = Object.assign({}, sp, {
+      id: target.id,
+      builtin: target.builtin,
+      createdAt: target.createdAt || now,
+      updatedAt: now
+    });
+    Object.assign(target, normalizeSpace(clean));
+  }
+  target.updatedAt = now;
+  await saveSpaces(spaces);
+  return { ok: true, spaces: spaces.map(normalizeSpace) };
+}
+
+async function handleDeleteSpace(msg) {
+  const id = String(msg.id || '');
+  if (!id || id === 'default') return { error: '默认空间不可删除' };
+  const spaces = await getSpaces();
+  const next = spaces.filter((x) => x.id !== id);
+  if (next.length === spaces.length) return { error: '空间不存在' };
+  await saveSpaces(next);
+  // 该空间的历史标记归入默认空间，保证数据仍可查看
+  const all = await tx('records', 'readonly', (s) => reqP(s.getAll()));
+  for (const r of all) {
+    if (String(r.space_id) === id) {
+      await put('records', Object.assign({}, r, { space_id: 'default' }));
+    }
+  }
+  return { ok: true, spaces: next.map(normalizeSpace) };
+}
+
+/* ---------- 评论查询（空间隔离） ---------- */
+
 async function handleQueryComments(msg) {
   const ids = [...new Set((msg.ids || []).map(String))];
   const uid = String(msg.uid || '');
+  const spaceId = String(msg.spaceId || 'default');
   const comments = {};
   for (const id of ids) {
-    const records = await getAllByIndex('records', 'comment_id', id);
+    const allRecords = await getAllByIndex('records', 'comment_id', id);
+    const records = allRecords.filter((r) => recordInSpace(r, spaceId));
     const tagMap = new Map(); // tag_id -> {tag_id, count}
     for (const r of records) {
       const t = tagMap.get(r.tag_id) || { tag_id: r.tag_id, count: 0 };
@@ -192,10 +433,13 @@ async function handleQueryComments(msg) {
     }
     const challengeMap = new Map(); // tag_id -> 质疑次数
     const myChallenged = new Set();
-    for (const r of records) {
+    // 质疑按"该评论该标签的全部记录"计数（与空间无关，质疑对象是标签本身）
+    for (const r of allRecords) {
       const chs = await getAllByIndex('challenges', 'record_id', r.record_id);
       for (const c of chs) {
-        challengeMap.set(r.tag_id, (challengeMap.get(r.tag_id) || 0) + 1);
+        if (tagMap.has(r.tag_id)) {
+          challengeMap.set(r.tag_id, (challengeMap.get(r.tag_id) || 0) + 1);
+        }
         if (String(c.creator_id) === uid) myChallenged.add(r.tag_id);
       }
     }
@@ -213,18 +457,31 @@ async function handleQueryComments(msg) {
     }
     tags.sort((a, b) => (b.count - a.count) || 0);
     const myApplied = records.filter((r) => String(r.creator_id) === uid).map((r) => r.tag_id);
-    comments[id] = { rpid: id, tags, myApplied, myChallenged: [...myChallenged] };
+    // 评论自身质量（含最低信息量微调）
+    const comment = await get('comments', id);
+    const q = await computeCommentQuality(records, challengeMap, ((comment && comment.content) || '').length);
+    comments[id] = {
+      rpid: id,
+      tags,
+      myApplied,
+      myChallenged: [...myChallenged],
+      quality: q.score,
+      qualityRaw: q.raw,
+      spaceId
+    };
   }
   return { ok: true, comments };
 }
 
 async function handleQueryUsers(msg) {
   const ids = [...new Set((msg.ids || []).map(String))];
+  const spaceId = String(msg.spaceId || 'default');
   const users = {};
   for (const mid of ids) {
     if (!mid) continue;
     const user = await get('users', mid);
-    const records = await getAllByIndex('records', 'target_user_id', mid);
+    const allRecords = await getAllByIndex('records', 'target_user_id', mid);
+    const records = allRecords.filter((r) => recordInSpace(r, spaceId));
     const countMap = new Map();
     for (const r of records) countMap.set(r.tag_id, (countMap.get(r.tag_id) || 0) + 1);
     const tags = [];
@@ -238,7 +495,30 @@ async function handleQueryUsers(msg) {
       });
     }
     tags.sort((a, b) => b.count - a.count);
-    users[mid] = { mid, nickname: user ? user.nickname : '', avatar: user ? user.avatar : '', tags };
+    // 全局标签统计（可视化等仍可用；评论区的历史统计按空间隔离）
+    const globalCountMap = new Map();
+    for (const r of allRecords) globalCountMap.set(r.tag_id, (globalCountMap.get(r.tag_id) || 0) + 1);
+    const tagsGlobal = [];
+    for (const [tid, count] of globalCountMap) {
+      const tagRow = await get('tags', tid);
+      tagsGlobal.push({
+        tag_id: tid,
+        name: tagRow ? tagRow.name : tid,
+        category: tagRow ? tagRow.category : 'neutral',
+        count
+      });
+    }
+    tagsGlobal.sort((a, b) => b.count - a.count);
+    const reputation = await computeSpaceReputation(mid, spaceId);
+    users[mid] = {
+      mid,
+      nickname: user ? user.nickname : '',
+      avatar: user ? user.avatar : '',
+      tags,
+      tagsGlobal,
+      reputation,
+      spaceId
+    };
   }
   return { ok: true, users };
 }
@@ -247,6 +527,8 @@ async function handleAddRecord(msg) {
   const uid = String(msg.uid || '');
   const rpid = String(msg.rpid || '');
   const tagId = String(msg.tagId || '');
+  const spaceId = String(msg.spaceId || 'default');
+  const strength = [1, 2, 3].includes(Number(msg.strength)) ? Number(msg.strength) : 2;
   const cm = msg.comment || {};
   const mid = String(cm.mid || '');
   if (!uid || !rpid || !tagId || !mid) return { error: '缺少必要参数' };
@@ -275,12 +557,18 @@ async function handleAddRecord(msg) {
       time: now
     });
   }
-  // 标签记录：保留"谁标记了谁"；同一(标记者,评论,标签)再次点击 = 撤销
-  const recordId = `${uid}_${rpid}_${tagId}`;
+  // 标签记录：保留"谁标记了谁"；同一(空间,标记者,评论,标签)再次点击 = 撤销
+  const recordId = `${spaceId}_${uid}_${rpid}_${tagId}`;
   const rec = await get('records', recordId);
   if (rec) {
     await del('records', recordId);
     return { ok: true, removed: true };
+  }
+  // 迁移：V0.3X 之前创建的记录 id 无空间前缀，首次在新空间标记时清理旧记录，避免重复计数
+  const legacyId = `${uid}_${rpid}_${tagId}`;
+  if (legacyId !== recordId) {
+    const legacy = await get('records', legacyId);
+    if (legacy) await del('records', legacyId);
   }
   await put('records', {
     record_id: recordId,
@@ -288,6 +576,8 @@ async function handleAddRecord(msg) {
     target_user_id: mid,
     comment_id: rpid,
     tag_id: tagId,
+    space_id: spaceId,
+    strength,
     create_time: now,
     // 记录格式：标记导出者（本地创建的记录，导出者即创建者本人）
     exported_by: uid
@@ -333,6 +623,7 @@ async function handleExport() {
   const [users, comments, tags, records, challenges] = await Promise.all([
     getAll('users'), getAll('comments'), getAll('tags'), getAll('records'), getAll('challenges')
   ]);
+  const spaces = await getSpaces();
   // 记录标记导出者是谁（反向追溯来源）
   const s = await chrome.storage.local.get('current_user_id');
   const exporterUid = s.current_user_id || '';
@@ -341,13 +632,13 @@ async function handleExport() {
     ok: true,
     data: {
       app: 'bilibili-comment-reputation',
-      version: 2,
+      version: 3,
       exportedBy: {
         uid: exporterUid,
         nickname: exporterUser ? exporterUser.nickname : '',
         exportedAt: new Date().toISOString()
       },
-      users, comments, tags, records, challenges
+      spaces, users, comments, tags, records, challenges
     }
   };
 }
@@ -355,7 +646,19 @@ async function handleExport() {
 async function handleImport(msg) {
   const data = msg.data || {};
   const arr = (k) => (Array.isArray(data[k]) ? data[k] : []);
-  const count = { users: { added: 0, skipped: 0 }, comments: { added: 0, skipped: 0 }, tags: { added: 0, skipped: 0 }, records: { added: 0, skipped: 0 }, challenges: { added: 0, skipped: 0 } };
+  const count = {
+    users: { added: 0, skipped: 0 }, comments: { added: 0, skipped: 0 }, tags: { added: 0, skipped: 0 },
+    records: { added: 0, skipped: 0 }, challenges: { added: 0, skipped: 0 }, spaces: { added: 0, skipped: 0 }
+  };
+  // 空间：按 id 跳过已存在，新空间加入（不覆盖已有配置）
+  const spaces = await getSpaces();
+  for (const sp of arr('spaces')) {
+    if (!sp || !sp.id) continue;
+    if (spaces.some((x) => x.id === sp.id)) { count.spaces.skipped++; continue; }
+    spaces.push(normalizeSpace(Object.assign({}, sp, { id: sp.id, updatedAt: Date.now() })));
+    count.spaces.added++;
+  }
+  await saveSpaces(spaces);
   for (const u of arr('users')) {
     if (!u || !u.user_id) continue;
     if (await get('users', u.user_id)) { count.users.skipped++; } else { await put('users', u); count.users.added++; }
@@ -368,6 +671,7 @@ async function handleImport(msg) {
     if (!t || !t.tag_id) continue;
     if (await get('tags', t.tag_id)) { count.tags.skipped++; } else { await put('tags', t); count.tags.added++; }
   }
+  tagRowCache.clear(); // 标签权重可能变化，清空内存缓存
   // 导入来源：文件导出者（用于反向追溯）。记录保留原有导出者，缺失时才补上。
   const exporterUid = data.exportedBy && data.exportedBy.uid ? String(data.exportedBy.uid) : '';
   const now = Date.now();
@@ -682,10 +986,29 @@ async function handleGetLearningVideos(msg) {
   const before = list.length;
   list = list.filter((v) => !videoMatchesReject(v, rejectTags));
   const hiddenCount = before - list.length;
+  // 空间规则（V0.3X）：视频命中某空间后，若 bvid 或 UP 主在该空间黑名单中 → 不返回
+  const spaces = await getSpaces();
+  const spaceFiltered = [];
+  let spaceHiddenCount = 0;
+  for (const v of list) {
+    const m = matchVideoSpace(spaces, '', [...(v.tags || []), ...(v.nativeTags || [])]);
+    v.spaceId = m.space.id;
+    v.spaceName = m.space.name;
+    v.spaceIcon = m.space.icon || '';
+    v.spaceMatched = m.matched;
+    const inVideoBlack = m.space.videoBlacklist.some((b) => String(b.bvid) === String(v.bvid));
+    const inCreatorBlack = m.space.creatorBlacklist.some((c) => c.mid && String(c.mid) === String(v.creatorMid));
+    if (inVideoBlack || inCreatorBlack) {
+      spaceHiddenCount += 1;
+      continue;
+    }
+    spaceFiltered.push(v);
+  }
+  list = spaceFiltered;
   list.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
   // 后台渐进补拉缺失的 B 站原生标签，完成后经 storage 变更让页面刷新
   enrichNativeTagsForPool(videos);
-  return { ok: true, videos: list, hiddenCount };
+  return { ok: true, videos: list, hiddenCount, spaceHiddenCount };
 }
 
 function videoMatchesReject(v, rejectTags) {

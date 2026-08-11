@@ -47,6 +47,10 @@ $('#viz-btn').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('visualization/visualization.html') });
 });
 
+$('#spaces-btn').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('spaces/spaces.html') });
+});
+
 $('#filter-options-btn').addEventListener('click', () => {
   chrome.runtime.openOptionsPage();
 });

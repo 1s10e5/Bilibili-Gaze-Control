@@ -64,32 +64,72 @@
 .bcr-menu-item.challenge:hover { color: #f25d8e; border-color: #f25d8e; }
 .bcr-menu-item .bcr-chal-state { color: #f25d8e; font-size: 11px; }
 
-.bcr-sort-bar {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 2147483647;
+/* V0.3X 空间条：评论区顶部的空间识别 + 排序模式 */
+.bcr-space-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin: 0 0 10px;
   background: #fff;
   border: 1px solid #e5e6eb;
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-  padding: 8px 12px;
   font-size: 12px;
   color: #18191c;
   font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
-.bcr-sort-toggle {
-  border: 1px solid #fb7299;
-  color: #fb7299;
+.bcr-space-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #f2f7ff;
+  border: 1px solid #cfe0ff;
+  color: #2b6cb0;
+  font-weight: 600;
+  cursor: help;
+  white-space: nowrap;
+}
+.bcr-sort-modes { display: inline-flex; gap: 4px; margin-left: auto; }
+.bcr-sort-mode {
+  border: 1px solid #d3d5d9;
   background: #fff;
+  color: #61666d;
   border-radius: 6px;
-  padding: 4px 10px;
+  padding: 3px 10px;
   cursor: pointer;
   font-size: 12px;
   white-space: nowrap;
 }
-.bcr-sort-toggle.on { background: #fb7299; color: #fff; }
-.bcr-sort-info { color: #9499a0; white-space: nowrap; }
+.bcr-sort-mode:hover { border-color: #fb7299; color: #fb7299; }
+.bcr-sort-mode.on { background: #fb7299; border-color: #fb7299; color: #fff; }
+
+/* 标签菜单：强度选择 + 三层次分组 */
+.bcr-strength {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #f1f2f3;
+  background: #fafbfc;
+}
+.bcr-strength-label { color: #9499a0; font-size: 12px; }
+.bcr-strength-btn {
+  border: 1px solid #d3d5d9;
+  background: #fff;
+  color: #61666d;
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.bcr-strength-btn.on { background: #fb7299; border-color: #fb7299; color: #fff; }
+.bcr-menu-group-title.level-content { color: #2b6cb0; }
+.bcr-menu-group-title.level-behavior { color: #e13e3e; }
+.bcr-menu-group-title.level-value { color: #00a95c; }
+
+/* 用户信誉徽章 */
+.bcr-stat.rep { font-weight: 600; }
+.bcr-stat.rep.pos { color: #00a95c; background: #f1f9f6; border-color: #d9f0e4; }
+.bcr-stat.rep.neg { color: #e13e3e; background: #fdf1f1; border-color: #f5dcdc; }
